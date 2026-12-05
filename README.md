@@ -1,8 +1,10 @@
 # GCP Organization & Internal Project Management Template
 
-Google Cloud（GCP）の **組織（Organization）・フォルダ・社内プロジェクト** を **Terraform（IaC）** と **ゼロ依存の専用 Admin Web UI（Pure Node.js + Vanilla HTML/CSS/JS）** で一元管理するためのテンプレートリポジトリです。
+Google Cloud（GCP）の **組織（Organization）・フォルダ・社内プロジェクト** を **Terraform（IaC）** と **ゼロ依存の専用 Admin Web UI（Go 標準ライブラリ + distroless 単一バイナリ + Vanilla HTML/CSS/JS）** で一元管理するためのテンプレートリポジトリです。
 
-セキュリティベストプラクティスに沿った **Organization Policy v2** をデフォルトで強制しつつ、社内利用者からのプロジェクト払い出しリクエスト（Slack・メール・チケット等）を Admin UI から構造化・カタログ登録し、定期的な棚卸しとクローズ（廃止）までの一連のライフサイクルを安全に運用できます。Admin UI は **外部 npm パッケージ依存ゼロ** で構築されており、脆弱性管理やサプライチェーンリスクを最小限に抑えています。
+> 📖 **画面イメージと操作手順**: [Admin UI 操作ガイド（スクリーンショット付き）](docs/admin-ui-guide.md)
+
+セキュリティベストプラクティスに沿った **Organization Policy v2** をデフォルトで強制しつつ、社内利用者からのプロジェクト払い出しリクエスト（Slack・メール・チケット等）を Admin UI から構造化・カタログ登録し、定期的な棚卸しとクローズ（廃止）までの一連のライフサイクルを安全に運用できます。Admin UI は **外部 Go モジュール・npm パッケージともに依存ゼロ**、かつ本番コンテナは **Google `distroless` イメージ**（シェル・OS パッケージマネージャなし）で動作するため、脆弱性管理やサプライチェーンリスクを極小化しています。
 
 ---
 
@@ -11,7 +13,7 @@ Google Cloud（GCP）の **組織（Organization）・フォルダ・社内プ�
 ```mermaid
 flowchart LR
     User["社内利用者<br/>(Slack / メール / チケット)"] -->|"申請テキスト貼付"| Admin["管理者<br/>(IAM / IAP 認証)"]
-    Admin --> CloudRun["Admin Web UI<br/>(Cloud Run Service / Pure Node.js)"]
+    Admin --> CloudRun["Admin Web UI<br/>(Cloud Run / Go stdlib + distroless)"]
     CloudRun -->|"GitHub Contents API / PR<br/>(ローカル時はファイル直接更新)"| Catalog["projects/catalog.json<br/>(Single Source of Truth)"]
     Catalog -->|"GitHub PR / Push /<br/>workflow_dispatch"| GHA["GitHub Actions<br/>(WIF 認証)"]
     GHA -->|"terraform-org.yml"| TfOrg["Terraform: org<br/>(Org Policies & Folders)"]
@@ -26,25 +28,32 @@ flowchart LR
 ```text
 .
 ├── .github/
-│   ├── dependabot.yml           # 週次バージョン・脆弱性更新監視 (Actions / Docker / Terraform)
+│   ├── dependabot.yml           # 週次バージョン・脆弱性更新監視 (Actions / Docker / Go / Terraform)
 │   └── workflows/
 │       ├── terraform-org.yml        # Org Policy・Folder・環境タグの検証 / Plan / Apply (WIF)
 │       ├── terraform-projects.yml   # 社内プロジェクト群の検証 / Plan / Apply (WIF)
-│       ├── admin-ui-ci.yml          # Admin UI のゼロ依存チェック・構文検証・テスト CI
+│       ├── admin-ui-ci.yml          # Admin UI のゼロ依存チェック・gofmt・go vet・go test・静的ビルド CI
 │       └── deploy-admin-ui.yml      # Admin UI の Docker ビルド & Cloud Run デプロイ (WIF)
+├── docs/
+│   ├── admin-ui-guide.md        # Admin UI 操作ガイド（スクリーンショット付き）
+│   └── images/                  # Admin UI 各画面のスクリーンショット (5枚)
 ├── projects/
 │   └── catalog.json             # フォルダおよびプロジェクト台帳 (Single Source of Truth)
 ├── terraform/
 │   ├── modules/
 │   │   ├── org-policies/        # Org Policy v2 セキュリティポリシーモジュール
+│   │   ├── org-tags/            # 組織レベル Resource Manager 環境タグモジュール
 │   │   ├── folders/             # 組織配下フォルダ管理モジュール
-│   │   ├── project-factory/     # プロジェクト作成・API・IAM・予算・ラベル管理モジュール
+│   │   ├── project-factory/     # プロジェクト作成・API・IAM・予算・ラベル・環境タグ管理モジュール
 │   │   └── admin-ui-cloudrun/   # Admin UI 用 Cloud Run / Artifact Registry / Secret Manager モジュール
 │   └── environments/
-│       ├── org/                 # 組織ポリシー＆フォルダ用ルートモジュール
-│       ├── projects/            # 社内プロジェクト群用ルートモジュール
+│       ├── org/                 # 組織ポリシー＆フォルダ＆環境タグ用ルートモジュール
+│       ├── docs/
+│   ├── admin-ui-guide.md        # Admin UI 操作ガイド（スクリーンショット付き）
+│   └── images/                  # Admin UI 各画面のスクリーンショット (5枚)
+├── projects/            # 社内プロジェクト群用ルートモジュール
 │       └── admin-ui/            # Admin UI (Cloud Run Service) ホスティング用ルートモジュール
-└── admin-ui/                    # 管理者向け Web UI (ゼロ依存 Pure Node.js + Vanilla HTML/CSS/JS + Dockerfile)
+└── admin-ui/                    # 管理者向け Web UI (ゼロ依存 Go 標準ライブラリ + distroless + Vanilla HTML/CSS/JS)
 ```
 
 ### フォルダ構成（デフォルト 4 フォルダ）
@@ -112,21 +121,23 @@ Google Cloud Console には、プロジェクトに Resource Manager の標準 *
 
 ## クイックスタート: Admin Web UI
 
-Admin Web UI は **外部 npm パッケージ依存ゼロ（Pure Node.js 組み込みモジュール + Vanilla HTML/CSS/ES6 JS）** で実装されています。`npm install` や `node_modules` が不要なため、依存ライブラリの脆弱性対応コストを最小化でき、Node.js 標準環境だけで即座に起動できます（セキュリティヘッダ `CSP` / `X-Content-Type-Options: nosniff` / `X-Frame-Options: DENY` および XSS 対策済み）。
+各画面の見た目と詳しい操作手順は **[Admin UI 操作ガイド（スクリーンショット付き）](docs/admin-ui-guide.md)** を参照してください。
+
+Admin Web UI は **Go 標準ライブラリのみ（外部依存 0 件・`go.mod` に `require` なし）＋ Vanilla HTML/CSS/ES6 JS** で実装されています。静的アセットは `//go:embed` で単一バイナリに埋め込まれ、本番コンテナは **`gcr.io/distroless/static-debian12:nonroot`**（シェルや OS パッケージマネージャを含まない最小イメージ）で動作するため、OS パッケージ由来・サードパーティライブラリ由来の CVE を極小化できます（セキュリティヘッダ `CSP` / `X-Content-Type-Options: nosniff` / `X-Frame-Options: DENY` および XSS 対策済み）。
 
 ### 1. 起動・テスト手順
 
 ```bash
 cd admin-ui
-node server.mjs
+go run .
 ```
 
-テストを実行する場合（Node.js 組み込みテストランナー）:
+テスト・静的解析を実行する場合（Go 1.23+ 標準ツールチェーン）:
 
 ```bash
 cd admin-ui
-node --check server.mjs
-node --test
+go vet ./...
+go test -v -race ./...
 ```
 
 ブラウザで `http://localhost:8080`（ポートは環境変数 `PORT` で変更可能、`0.0.0.0` バインド、`GET /healthz` 対応）を開くと以下の画面が利用できます。
@@ -155,7 +166,7 @@ Admin UI は環境変数に応じて 2 つのストレージモードを自動�
 
 - **アクセス制御**: `allUsers` への公開は行わず、Cloud Run IAM（`roles/run.invoker`）または IAP により許可された社内管理者グループのみアクセス可能にします。
 - **インフラ定義**: `terraform/environments/admin-ui/` で Artifact Registry、最小権限サービスアカウント、Secret Manager（`github-token` / 任意の `gemini-api-key`）、Cloud Run v2 サービスを一括構築します。
-- **自動デプロイ**: `.github/workflows/deploy-admin-ui.yml` が `admin-ui/Dockerfile`（`node:22-slim`・非 root `USER node`）をビルドし、Artifact Registry へ Push したうえで `--no-allow-unauthenticated` 付きで Cloud Run へデプロイします。
+- **自動デプロイ**: `.github/workflows/deploy-admin-ui.yml` が `admin-ui/Dockerfile`（マルチステージビルド: `golang:1.23-bookworm` で `CGO_ENABLED=0` 静的ビルド → `gcr.io/distroless/static-debian12:nonroot`・非 root `USER nonroot:nonroot`）をビルドし、Artifact Registry へ Push したうえで `--no-allow-unauthenticated` 付きで Cloud Run へデプロイします。
 
 ---
 
@@ -211,7 +222,7 @@ terraform apply
   - **Branch Protection Rules（`main` ブランチ）**: 1名以上の承認者（Required Approvals）およびステータスチェック（`Validate & Plan (Projects)`）の通過を必須にすることで、未承認のプロジェクト作成・削除を防止します。
   - **GitHub Environments（`production`）**: `terraform-projects.yml` の `apply` ジョブは `environment: production` を指定しているため、リポジトリ設定の `Settings > Environments > production` で **Required Reviewers** を設定すると、`terraform apply` 実行直前にも二重承認ゲートを設けられます。
 
-- **Dependabot による脆弱性・バージョン自動監視 (`.github/dependabot.yml`)**: `admin-ui/` は外部 npm 依存ゼロのため npm 監視は不要とし、**GitHub Actions**・**Docker ベースイメージ（`/admin-ui` の `node:22-slim`）**・**Terraform（`environments/org`, `projects`, `admin-ui`）** の 3 エコシステムを毎週月曜 09:00 JST に監視します（`groups` 設定により minor / patch 更新をまとめて PR ノイズを抑制）。
+- **Dependabot による脆弱性・バージョン自動監視 (`.github/dependabot.yml`)**: `admin-ui/` は外部 Go モジュール・npm 依存ゼロですが、**GitHub Actions**・**Docker ベースイメージ（`/admin-ui` の `golang` / `distroless`）**・**Go モジュール（`gomod`、将来的な依存追加への備え）**・**Terraform（`environments/org`, `projects`, `admin-ui`）** の 4 エコシステムを毎週月曜 09:00 JST に監視します（`groups` 設定により minor / patch 更新をまとめて PR ノイズを抑制）。
 
 | 種別 | 名前 | 用途 |
 | --- | --- | --- |

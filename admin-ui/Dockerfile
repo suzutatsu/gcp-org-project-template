@@ -1,18 +1,23 @@
 # syntax=docker/dockerfile:1
-FROM node:22-slim
+FROM golang:1.23-bookworm AS builder
 
-ENV NODE_ENV=production \
-    HOST=0.0.0.0 \
+WORKDIR /src
+
+COPY go.mod ./
+COPY *.go ./
+COPY public ./public
+
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/admin-ui .
+
+FROM gcr.io/distroless/static-debian12:nonroot
+
+ENV HOST=0.0.0.0 \
     PORT=8080
 
-WORKDIR /app
+COPY --from=builder /out/admin-ui /admin-ui
 
-COPY --chown=node:node package.json server.mjs ./
-COPY --chown=node:node lib ./lib
-COPY --chown=node:node public ./public
-
-USER node
+USER nonroot:nonroot
 
 EXPOSE 8080
 
-CMD ["node", "server.mjs"]
+ENTRYPOINT ["/admin-ui"]

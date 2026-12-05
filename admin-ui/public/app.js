@@ -947,10 +947,10 @@ async function handleConfirmClose() {
     });
     hideCloseModal();
     showInventoryBanner(
-      `${target.project_id} をクローズしました。${res.approval_notice || ""}`,
+      `${target.project_id} のクローズ申請を登録しました。${res.approval_notice || ""}`,
       res.pr_url
     );
-    showToast(`プロジェクト "${target.project_id}" をクローズしました。`);
+    showToast(`プロジェクト "${target.project_id}" のクローズ申請を登録しました（承認待ち）。`);
     await loadCatalog();
   } catch (err) {
     modalErr.textContent = err.message || "クローズ処理に失敗しました。";
