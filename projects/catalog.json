@@ -1,0 +1,203 @@
+{
+  "version": "1.0",
+  "folders": [
+    {
+      "key": "internal",
+      "display_name": "Internal",
+      "description": "社内利用プロジェクト"
+    },
+    {
+      "key": "external",
+      "display_name": "External",
+      "description": "社外公開・顧客向けプロジェクト"
+    },
+    {
+      "key": "sandbox",
+      "display_name": "Sandbox",
+      "description": "検証・PoC・サンドボックス"
+    },
+    {
+      "key": "admin",
+      "display_name": "Admin",
+      "description": "組織管理・共通基盤"
+    }
+  ],
+  "projects": [
+    {
+      "project_id": "corp-eng-analytics-dev",
+      "project_name": "Engineering Analytics Dev",
+      "folder_key": "internal",
+      "environment": "dev",
+      "owner_email": "tanaka@example.com",
+      "requester_email": "sato@example.com",
+      "department": "Engineering",
+      "cost_center": "CC-1001",
+      "purpose": "社内ログ分析基盤の開発環境",
+      "apis": [
+        "bigquery.googleapis.com",
+        "storage.googleapis.com",
+        "logging.googleapis.com"
+      ],
+      "monthly_budget_jpy": 50000,
+      "review_date": "2027-06-01",
+      "status": "active",
+      "created_at": "2026-10-01T00:00:00Z",
+      "closed_at": null,
+      "close_reason": null,
+      "org_policy_overrides": {
+        "allow_external_ip": false,
+        "allow_sa_key_creation": false
+      },
+      "approval": {
+        "requested_by": "sato@example.com",
+        "requested_at": "2026-10-01T00:00:00Z",
+        "approved_by": "platform-admin@example.com",
+        "approved_at": "2026-10-01T02:00:00Z",
+        "pr_number": 12,
+        "pr_url": "https://github.com/suzutatsu/gcp-org-project-template/pull/12",
+        "workflow_status": "succeeded"
+      }
+    },
+    {
+      "project_id": "corp-data-ml-prod",
+      "project_name": "Customer Recommendation Prod",
+      "folder_key": "external",
+      "environment": "prod",
+      "owner_email": "suzuki@example.com",
+      "requester_email": "takahashi@example.com",
+      "department": "Data & AI",
+      "cost_center": "CC-2010",
+      "purpose": "顧客向けレコメンデーションAPI・推論パイプライン本番環境",
+      "apis": [
+        "aiplatform.googleapis.com",
+        "bigquery.googleapis.com",
+        "storage.googleapis.com",
+        "artifactregistry.googleapis.com"
+      ],
+      "monthly_budget_jpy": 300000,
+      "review_date": "2026-12-25",
+      "status": "active",
+      "created_at": "2026-01-15T00:00:00Z",
+      "closed_at": null,
+      "close_reason": null,
+      "org_policy_overrides": {
+        "allow_external_ip": false,
+        "allow_sa_key_creation": false
+      },
+      "approval": {
+        "requested_by": "takahashi@example.com",
+        "requested_at": "2026-01-15T00:00:00Z",
+        "approved_by": "platform-admin@example.com",
+        "approved_at": "2026-01-15T04:30:00Z",
+        "pr_number": 5,
+        "pr_url": "https://github.com/suzutatsu/gcp-org-project-template/pull/5",
+        "workflow_status": "succeeded"
+      }
+    },
+    {
+      "project_id": "corp-sbx-genai-poc",
+      "project_name": "Sandbox GenAI PoC",
+      "folder_key": "sandbox",
+      "environment": "sandbox",
+      "owner_email": "yamada@example.com",
+      "requester_email": "ito@example.com",
+      "department": "Engineering",
+      "cost_center": "CC-9001",
+      "purpose": "生成AIを用いた社内ドキュメント検索のPoC検証環境",
+      "apis": [
+        "aiplatform.googleapis.com",
+        "run.googleapis.com",
+        "storage.googleapis.com"
+      ],
+      "monthly_budget_jpy": 30000,
+      "review_date": "2026-11-01",
+      "status": "active",
+      "created_at": "2026-05-01T00:00:00Z",
+      "closed_at": null,
+      "close_reason": null,
+      "org_policy_overrides": {
+        "allow_external_ip": false,
+        "allow_sa_key_creation": false
+      },
+      "approval": {
+        "requested_by": "ito@example.com",
+        "requested_at": "2026-05-01T00:00:00Z",
+        "approved_by": "platform-admin@example.com",
+        "approved_at": "2026-05-01T01:15:00Z",
+        "pr_number": 8,
+        "pr_url": "https://github.com/suzutatsu/gcp-org-project-template/pull/8",
+        "workflow_status": "succeeded"
+      }
+    },
+    {
+      "project_id": "corp-ext-partner-portal-stg",
+      "project_name": "Partner Portal Staging",
+      "folder_key": "external",
+      "environment": "stg",
+      "owner_email": "nakamura@example.com",
+      "requester_email": "kato@example.com",
+      "department": "Sales Engineering",
+      "cost_center": "CC-4020",
+      "purpose": "パートナー企業向けポータルサイトのステージング環境",
+      "apis": [
+        "run.googleapis.com",
+        "sqladmin.googleapis.com",
+        "secretmanager.googleapis.com"
+      ],
+      "monthly_budget_jpy": 120000,
+      "review_date": "2027-06-05",
+      "status": "pending_approval",
+      "created_at": "2026-12-05T00:30:00Z",
+      "closed_at": null,
+      "close_reason": null,
+      "org_policy_overrides": {
+        "allow_external_ip": false,
+        "allow_sa_key_creation": false
+      },
+      "approval": {
+        "requested_by": "kato@example.com",
+        "requested_at": "2026-12-05T00:30:00Z",
+        "approved_by": null,
+        "approved_at": null,
+        "pr_number": null,
+        "pr_url": null,
+        "workflow_status": "pending_approval"
+      }
+    },
+    {
+      "project_id": "corp-it-legacy-mig-stg",
+      "project_name": "Admin Legacy Migration Stg",
+      "folder_key": "admin",
+      "environment": "stg",
+      "owner_email": "watanabe@example.com",
+      "requester_email": "kobayashi@example.com",
+      "department": "Corporate",
+      "cost_center": "CC-3005",
+      "purpose": "共通認証基盤移行リハーサル用ステージング環境",
+      "apis": [
+        "compute.googleapis.com",
+        "sqladmin.googleapis.com",
+        "storage.googleapis.com"
+      ],
+      "monthly_budget_jpy": 80000,
+      "review_date": "2026-09-30",
+      "status": "closed",
+      "created_at": "2025-10-01T00:00:00Z",
+      "closed_at": "2026-10-15T03:00:00Z",
+      "close_reason": "移行プロジェクト完了に伴いクローズ",
+      "org_policy_overrides": {
+        "allow_external_ip": false,
+        "allow_sa_key_creation": false
+      },
+      "approval": {
+        "requested_by": "kobayashi@example.com",
+        "requested_at": "2025-10-01T00:00:00Z",
+        "approved_by": "platform-admin@example.com",
+        "approved_at": "2026-10-15T03:00:00Z",
+        "pr_number": 15,
+        "pr_url": "https://github.com/suzutatsu/gcp-org-project-template/pull/15",
+        "workflow_status": "succeeded"
+      }
+    }
+  ]
+}

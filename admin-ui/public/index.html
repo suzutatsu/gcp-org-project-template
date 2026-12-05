@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GCP 組織プロジェクト管理コンソール</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="メインナビゲーション">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">G</div>
+          <div>
+            <div class="brand-title">GCP Project Admin</div>
+            <div class="brand-sub">組織プロジェクト管理</div>
+          </div>
+        </div>
+
+        <nav class="nav-list">
+          <a href="/" class="nav-link active" data-route="/">
+            <span class="nav-icon" aria-hidden="true">+</span>
+            <span>新規プロビジョニング</span>
+          </a>
+          <a href="/projects" class="nav-link" data-route="/projects">
+            <span class="nav-icon" aria-hidden="true">&#9776;</span>
+            <span>プロジェクト一覧・棚卸し</span>
+            <span id="nav-attention-badge" class="nav-badge hidden">0</span>
+          </a>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="meta-row">
+            <span class="meta-label">ストレージ</span>
+            <span id="sidebar-storage-badge" class="pill pill-slate">読込中...</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">抽出エンジン</span>
+            <span id="sidebar-extract-badge" class="pill pill-slate">ルールベース</span>
+          </div>
+          <div id="sidebar-storage-detail" class="meta-detail"></div>
+        </div>
+      </aside>
+
+      <div class="main-area">
+        <header class="topbar">
+          <div>
+            <h1 id="page-title" class="page-title">新規プロビジョニング</h1>
+            <p id="page-subtitle" class="page-subtitle">
+              利用者リクエストから項目を抽出し、承認用PRまたはカタログ更新でGCPプロジェクトを払い出します。
+            </p>
+          </div>
+          <div class="topbar-badges">
+            <span id="header-storage-pill" class="pill pill-blue">Storage: Local</span>
+            <span class="pill pill-emerald">承認フロー: PR必須</span>
+          </div>
+        </header>
+
+        <main class="content">
+          <!-- Screen 1: Provisioning -->
+          <section id="screen-provision" class="screen">
+            <div class="provision-grid">
+              <!-- Left Panel: Request Input -->
+              <div class="panel sticky-panel">
+                <div class="panel-header">
+                  <div>
+                    <h2 class="panel-title">利用者リクエスト貼り付け欄</h2>
+                    <p class="panel-desc">Slack・メール・チケットの本文をそのまま貼り付けて自動抽出できます。</p>
+                  </div>
+                </div>
+
+                <div class="sample-bar">
+                  <span class="sample-label">サンプル入力:</span>
+                  <div id="sample-buttons" class="sample-buttons"></div>
+                </div>
+
+                <label for="raw-request" class="sr-only">利用者リクエスト本文</label>
+                <textarea
+                  id="raw-request"
+                  class="textarea request-textarea"
+                  rows="12"
+                  placeholder="例:&#10;プロジェクト名: Marketing Analytics Dev&#10;部署: Data &amp; AI&#10;環境: dev&#10;オーナー: tanaka@example.com&#10;コストセンター: CC-1001&#10;月次予算: 5万円&#10;用途: BigQueryを使った社内データ分析基盤..."
+                ></textarea>
+
+                <div class="button-row">
+                  <button id="btn-extract" type="button" class="btn btn-primary btn-grow">
+                    リクエストから抽出
+                  </button>
+                  <button id="btn-clear-request" type="button" class="btn btn-secondary">クリア</button>
+                </div>
+
+                <div id="extract-feedback" class="extract-feedback hidden" aria-live="polite">
+                  <div class="extract-feedback-header">
+                    <span id="extract-method-badge" class="pill pill-blue">ルールベース抽出</span>
+                    <span id="extract-count-text" class="extract-count"></span>
+                  </div>
+                  <div id="extract-warnings" class="warning-list hidden"></div>
+                  <div id="missing-summary" class="missing-summary hidden">
+                    <div class="missing-summary-title">未入力・要確認（クリックで該当欄へ移動）:</div>
+                    <div id="missing-chips" class="missing-chips"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Panel: Provisioning Form -->
+              <div class="form-column">
+                <form id="provision-form" novalidate>
+                  <!-- Section 1: Basic Info -->
+                  <div class="panel">
+                    <div class="panel-header">
+                      <h2 class="panel-title">1. 基本情報</h2>
+                    </div>
+                    <div class="form-grid">
+                      <div class="field" data-field="project_name">
+                        <div class="field-label-row">
+                          <label for="f-project-name">プロジェクト名 <span class="req">*</span></label>
+                          <span class="missing-tag hidden">未入力・要確認</span>
+                        </div>
+                        <input
+                          id="f-project-name"
+                          name="project_name"
+                          type="text"
+                          class="input"
+                          placeholder="例: Engineering Analytics Dev"
+                          required
+                        />
+                      </div>
+
+                      <div class="field" data-field="project_id">
+                        <div class="field-label-row">
+                          <label for="f-project-id">プロジェクトID <span class="req">*</span></label>
+                          <span class="missing-tag hidden">未入力・要確認</span>
+                        </div>
+                        <div class="input-with-action">
+                          <input
+                            id="f-project-id"
+                            name="project_id"
+                            type="text"
+                            class="input mono"
+                            placeholder="corp-eng-analytics-dev"
+                            required
+                          />
+                          <button id="btn-suggest-id" type="button" class="btn btn-secondary btn-sm">
+                            自動生成
+                          </button>
+                        </div>
+                        <div id="project-id-hint" class="field-hint">
+                          6〜30文字の小文字英数字・ハイフン（先頭は英小文字、末尾は英小文字または数字）
+                        </div>
+                      </div>
+
+                      <div class="field" data-field="folder_key">
+                        <div class="field-label-row">
+                          <label for="f-folder-key">フォルダ <span class="req">*</span></label>
+                          <span class="missing-tag hidden">未入力・要確認</span>
+                        </div>
+                        <select id="f-folder-key" name="folder_key" class="input" required>
+                          <option value="">選択してください</option>
+                        </select>
+                      </div>
+
+                      <div class="field" data-field="environment">
+                        <div class="field-label-row">
+                          <label for="f-environment">環境分類 <span class="req">*</span></label>
+                          <span class="missing-tag hidden">未入力・要確認</span>
+                        </div>
+                        <select id="f-environment" name="environment" class="input" required>
+                          <option value="">選択してください</option>
+                          <option value="prod">prod（本番 / Production）</option>
+                          <option value="stg">stg（ステージング / Staging）</option>
+                          <option value="dev">dev（開発 / Development）</option>
+                          <option value="test">test（テスト / Test）</option>
+                          <option value="sandbox">sandbox（サンドボックス / Test）</option>
+                        </select>
+                        <div id="env-tag-preview" class="env-tag-preview hidden">
+                          <span class="field-hint">付与されるGCPタグ:</span>
+                          <span id="env-tag-badge" class="pill pill-slate mono"></span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Section 2: Ownership & Cost -->
+                  <div class="panel">
+                    <div class="panel-header">
+                      <h2 class="panel-title">2. 責任者・コスト管理・棚卸し</h2>
+                    </div>
+                    <div class="form-grid">
+                      <div class="field" data-field="owner_email">
+                        <div class="field-label-row">
+                          <label for="f-owner-email">オーナーEmail <span class="req">*</span></label>
+                          <span class="missing-tag hidden">未入力・要確認</span>
+                        </div>
+                        <input
+                          id="f-owner-email"
+                          name="owner_email"
+                          type="email"
+                          class="input"
+                          placeholder="tanaka@example.com"
+                          required
+                        />
+                      </div>
+
+                      <div class="field" data-field="requester_email">
+                        <div class="field-label-row">
+                          <label for="f-requester-email">申請者Email <span class="req">*</span></label>
+                          <span class="missing-tag hidden">未入力・要確認</span>
+                        </div>
+                        <input
+                          id="f-requester-email"
+                          name="requester_email"
+                          type="email"
+                          class="input"
+                          placeholder="sato@example.com"
+                          required
+                        />
+                      </div>
+
+                      <div class="field" data-field="department">
+                        <div class="field-label-row">
+                          <label for="f-department">部署 <span class="req">*</span></label>
+                          <span class="missing-tag hidden">未入力・要確認</span>
+                        </div>
+                        <input
+                          id="f-department"
+                          name="department"
+                          type="text"
+                          class="input"
+                          placeholder="Engineering"
+                          required
+                        />
+                      </div>
+
+                      <div class="field" data-field="cost_center">
+                        <div class="field-label-row">
+                          <label for="f-cost-center">コストセンター <span class="req">*</span></label>
+                          <span class="missing-tag hidden">未入力・要確認</span>
+                        </div>
+                        <input
+                          id="f-cost-center"
+                          name="cost_center"
+                          type="text"
+                          class="input mono"
+                          placeholder="CC-1001"
+                          required
+                        />
+                      </div>
+
+                      <div class="field" data-field="monthly_budget_jpy">
+                        <div class="field-label-row">
+                          <label for="f-budget">月次予算上限 (JPY) <span class="req">*</span></label>
+                          <span class="missing-tag hidden">未入力・要確認</span>
+                        </div>
+                        <input
+                          id="f-budget"
+                          name="monthly_budget_jpy"
+                          type="number"
+                          min="0"
+                          step="1000"
+                          class="input"
+                          placeholder="50000"
+                          required
+                        />
+                      </div>
+
+                      <div class="field" data-field="review_date">
+                        <div class="field-label-row">
+                          <label for="f-review-date">棚卸し時期 <span class="req">*</span></label>
+                          <span class="missing-tag hidden">未入力・要確認</span>
+                        </div>
+                        <input id="f-review-date" name="review_date" type="date" class="input" required />
+                        <div class="field-hint">デフォルト: 6ヶ月後</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Section 3: Purpose & APIs -->
+                  <div class="panel">
+                    <div class="panel-header">
+                      <h2 class="panel-title">3. 用途・有効化API</h2>
+                    </div>
+
+                    <div class="field" data-field="purpose">
+                      <div class="field-label-row">
+                        <label for="f-purpose">用途・目的 <span class="req">*</span></label>
+                        <span class="missing-tag hidden">未入力・要確認</span>
+                      </div>
+                      <textarea
+                        id="f-purpose"
+                        name="purpose"
+                        class="textarea"
+                        rows="3"
+                        placeholder="社内ログ分析基盤の開発環境として利用"
+                        required
+                      ></textarea>
+                    </div>
+
+                    <div class="field field-spacer" data-field="apis">
+                      <div class="field-label-row">
+                        <label>有効化API</label>
+                        <span class="missing-tag hidden">未入力・要確認</span>
+                      </div>
+                      <div id="api-chips" class="api-chips"></div>
+                      <div class="input-with-action custom-api-row">
+                        <input
+                          id="custom-api-input"
+                          type="text"
+                          class="input mono"
+                          placeholder="カスタムAPIを追加 (例: cloudfunctions.googleapis.com)"
+                        />
+                        <button id="btn-add-api" type="button" class="btn btn-secondary btn-sm">追加</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Section 4: Org Policy Overrides -->
+                  <div class="panel">
+                    <div class="panel-header">
+                      <h2 class="panel-title">4. 組織ポリシー例外（原則オフ）</h2>
+                    </div>
+                    <div class="security-callout">
+                      デフォルトでは組織ポリシーにより「VM外部IP禁止」「SAキー作成禁止」が強制されます。例外を有効化する場合はセキュリティレビュー承認が必要です。
+                    </div>
+                    <div class="checkbox-stack">
+                      <label class="checkbox-card">
+                        <input id="f-allow-external-ip" type="checkbox" />
+                        <div>
+                          <div class="checkbox-title">外部IPアドレスを許可 (allow_external_ip)</div>
+                          <div class="checkbox-desc">Compute Engine VM へのパブリックIP付与を許可します。</div>
+                        </div>
+                      </label>
+                      <label class="checkbox-card">
+                        <input id="f-allow-sa-key" type="checkbox" />
+                        <div>
+                          <div class="checkbox-title">サービスアカウントキー作成を許可 (allow_sa_key_creation)</div>
+                          <div class="checkbox-desc">
+                            静的JSONキーの発行を許可します（Workload Identity Federation 推奨）。
+                          </div>
+                        </div>
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- Preview & Execution -->
+                  <div class="panel">
+                    <details class="preview-details">
+                      <summary class="preview-summary">JSON / Terraform エントリ プレビュー</summary>
+                      <pre id="json-preview" class="code-block"></pre>
+                    </details>
+
+                    <div class="execution-box">
+                      <div class="field">
+                        <label for="f-execution-mode">実行モード</label>
+                        <select id="f-execution-mode" class="input">
+                          <option value="git_pr">承認用PR作成（推奨: 承認者レビュー・マージ後にTerraform実行）</option>
+                          <option value="catalog_only">カタログ更新のみ（ローカル projects/catalog.json 更新）</option>
+                          <option value="github_actions">直接コミット ＋ GitHub Actions 起動</option>
+                        </select>
+                        <div id="execution-mode-hint" class="field-hint"></div>
+                      </div>
+
+                      <div id="form-error-banner" class="alert alert-error hidden" role="alert"></div>
+
+                      <div class="submit-row">
+                        <button id="btn-provision" type="submit" class="btn btn-primary btn-lg">
+                          プロビジョニング実行（承認申請）
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </form>
+
+                <!-- Provision Result Panel -->
+                <div id="provision-result" class="panel result-panel hidden" aria-live="polite">
+                  <div class="result-header">
+                    <h2 class="panel-title">プロビジョニング実行結果</h2>
+                    <button id="btn-go-projects" type="button" class="btn btn-secondary btn-sm">
+                      プロジェクト一覧で確認 &rarr;
+                    </button>
+                  </div>
+                  <div id="result-approval-notice" class="alert alert-success"></div>
+                  <div id="result-warning" class="alert alert-warning hidden"></div>
+                  <div id="result-links" class="result-links hidden"></div>
+
+                  <div class="result-section">
+                    <div class="result-section-title">実行ログ</div>
+                    <ul id="result-logs" class="log-list"></ul>
+                  </div>
+
+                  <div class="result-section">
+                    <div class="result-section-title">catalog.json 差分</div>
+                    <pre id="result-diff" class="code-block"></pre>
+                  </div>
+
+                  <div class="result-section">
+                    <div class="result-section-header">
+                      <div class="result-section-title">次のステップ（PR作成・Terraform確認コマンド）</div>
+                      <button id="btn-copy-commands" type="button" class="btn btn-secondary btn-sm">コピー</button>
+                    </div>
+                    <pre id="result-commands" class="code-block"></pre>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Screen 2: Projects Inventory -->
+          <section id="screen-projects" class="screen hidden">
+            <div class="kpi-grid kpi-grid-5">
+              <div class="kpi-card">
+                <div class="kpi-label">総プロジェクト数</div>
+                <div id="kpi-total" class="kpi-value">0</div>
+              </div>
+              <div class="kpi-card kpi-card-pending">
+                <div class="kpi-label">承認待ち</div>
+                <div id="kpi-pending" class="kpi-value kpi-purple">0</div>
+                <div id="kpi-pending-sub" class="kpi-sub"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">稼働中 (active)</div>
+                <div id="kpi-active" class="kpi-value kpi-emerald">0</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">棚卸し期限超過 / 間近</div>
+                <div id="kpi-attention" class="kpi-value kpi-amber">0</div>
+                <div id="kpi-attention-sub" class="kpi-sub"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">クローズ済み (closed)</div>
+                <div id="kpi-closed" class="kpi-value kpi-slate">0</div>
+              </div>
+            </div>
+
+            <div id="workflow-runs-bar" class="workflow-bar hidden">
+              <span class="workflow-bar-label">GitHub Actions (Terraform):</span>
+              <span id="workflow-latest-badge" class="pill pill-slate">確認中</span>
+              <span id="workflow-latest-title" class="workflow-bar-title"></span>
+              <a id="workflow-latest-link" class="workflow-bar-link hidden" target="_blank" rel="noopener noreferrer">詳細</a>
+            </div>
+
+            <div id="inventory-action-banner" class="alert alert-success hidden" aria-live="polite"></div>
+
+            <div class="panel">
+              <div class="filter-bar">
+                <input
+                  id="filter-search"
+                  type="search"
+                  class="input filter-search"
+                  placeholder="プロジェクト名・ID・オーナー・部署・コストセンターで検索..."
+                />
+                <select id="filter-folder" class="input filter-select">
+                  <option value="">すべてのフォルダ</option>
+                </select>
+                <select id="filter-env" class="input filter-select">
+                  <option value="">すべての環境</option>
+                  <option value="prod">prod (Production)</option>
+                  <option value="stg">stg (Staging)</option>
+                  <option value="dev">dev (Development)</option>
+                  <option value="test">test (Test)</option>
+                  <option value="sandbox">sandbox (Test)</option>
+                </select>
+                <select id="filter-status" class="input filter-select">
+                  <option value="">すべてのステータス</option>
+                  <option value="pending_approval">新規承認待ち</option>
+                  <option value="active">稼働中 (active)</option>
+                  <option value="pending_close">クローズ承認待ち</option>
+                  <option value="closed">クローズ済み (closed)</option>
+                  <option value="rejected">却下 (rejected)</option>
+                </select>
+                <label class="toggle-chip toggle-chip-purple">
+                  <input id="filter-pending-only" type="checkbox" />
+                  <span>承認待ちのみ</span>
+                </label>
+                <label class="toggle-chip">
+                  <input id="filter-review-only" type="checkbox" />
+                  <span>棚卸し要対応のみ</span>
+                </label>
+                <button id="btn-refresh-projects" type="button" class="btn btn-secondary btn-sm">進捗更新</button>
+              </div>
+
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>プロジェクト名 / ID</th>
+                      <th>オーナー / 部署 / コスト</th>
+                      <th>ステータス・進捗</th>
+                      <th>棚卸し時期</th>
+                      <th class="col-actions">承認・アクション</th>
+                    </tr>
+                  </thead>
+                  <tbody id="projects-tbody"></tbody>
+                </table>
+              </div>
+              <div id="projects-empty" class="empty-state hidden">条件に一致するプロジェクトはありません。</div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- Approve Confirmation Modal -->
+    <div id="approve-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="approve-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="approve-modal-title" class="modal-title">承認の確認</h2>
+          <button id="btn-approve-modal-x" type="button" class="icon-btn" aria-label="閉じる">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div id="approve-modal-notice" class="alert alert-success"></div>
+
+          <dl class="modal-meta">
+            <dt>対象操作</dt>
+            <dd id="approve-modal-action"></dd>
+            <dt>プロジェクト名</dt>
+            <dd id="approve-modal-name"></dd>
+            <dt>プロジェクトID</dt>
+            <dd id="approve-modal-id" class="mono"></dd>
+            <dt>申請者</dt>
+            <dd id="approve-modal-requester"></dd>
+          </dl>
+
+          <div id="approve-modal-reason-box" class="alert alert-warning hidden"></div>
+
+          <div class="field">
+            <label for="approve-modal-email">承認者Email <span class="req">*</span></label>
+            <input
+              id="approve-modal-email"
+              type="email"
+              class="input"
+              placeholder="approver@example.com"
+              required
+            />
+            <div class="field-hint">Cloud Run / IAP 認証ヘッダがある場合は自動入力されます。</div>
+          </div>
+
+          <div id="approve-modal-error" class="alert alert-error hidden" role="alert"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-cancel-approve" type="button" class="btn btn-secondary">キャンセル</button>
+          <button id="btn-confirm-approve" type="button" class="btn btn-primary">承認して実行</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Close Confirmation Modal -->
+    <div id="close-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="close-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="close-modal-title" class="modal-title">プロジェクトのクローズ確認</h2>
+          <button id="btn-close-modal-x" type="button" class="icon-btn" aria-label="閉じる">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="alert alert-danger">
+            この操作によりプロジェクトは <code>status: "pending_close"</code>（クローズ承認待ち）になります。承認者が一覧画面で「クローズ承認」を実行すると Terraform により削除されます（承認されるまでは削除されず、削除後もGCP側で最大30日間復旧可能）。
+          </div>
+
+          <dl class="modal-meta">
+            <dt>プロジェクト名</dt>
+            <dd id="modal-project-name"></dd>
+            <dt>プロジェクトID</dt>
+            <dd id="modal-project-id" class="mono"></dd>
+            <dt>オーナー</dt>
+            <dd id="modal-project-owner"></dd>
+          </dl>
+
+          <div class="field">
+            <label for="modal-close-reason">クローズ理由 <span class="req">*</span></label>
+            <div class="reason-chips">
+              <button type="button" class="chip-btn" data-reason="PoC・検証完了のためクローズ">PoC終了</button>
+              <button type="button" class="chip-btn" data-reason="案件完了・本番移行済みのためクローズ">案件完了・移行済み</button>
+              <button type="button" class="chip-btn" data-reason="棚卸しにより長期間未使用を確認したためクローズ">長期間未使用</button>
+            </div>
+            <textarea
+              id="modal-close-reason"
+              class="textarea"
+              rows="3"
+              placeholder="クローズ理由を入力してください"
+              required
+            ></textarea>
+          </div>
+
+          <div class="field">
+            <label for="modal-confirm-id">
+              確認のためプロジェクトID (<span id="modal-expected-id" class="mono"></span>) を入力してください <span class="req">*</span>
+            </label>
+            <input id="modal-confirm-id" type="text" class="input mono" autocomplete="off" />
+          </div>
+
+          <div id="modal-error" class="alert alert-error hidden" role="alert"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-cancel-close" type="button" class="btn btn-secondary">キャンセル</button>
+          <button id="btn-confirm-close" type="button" class="btn btn-danger" disabled>クローズを実行</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,95 @@
+name: Deploy Admin UI to Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "admin-ui/**"
+      - ".github/workflows/deploy-admin-ui.yml"
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Optional image tag override (defaults to commit SHA)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-admin-ui-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GCP_REGION: ${{ vars.ADMIN_UI_REGION || 'asia-northeast1' }}
+  AR_REPOSITORY: ${{ vars.ADMIN_UI_AR_REPO || 'admin-ui' }}
+  CLOUD_RUN_SERVICE: ${{ vars.ADMIN_UI_SERVICE_NAME || 'gcp-project-admin-ui' }}
+
+jobs:
+  deploy:
+    name: Build, Push & Deploy (Cloud Run)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Cloud Run deployment configuration
+        id: deploy_check
+        env:
+          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_SA: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ vars.ADMIN_UI_PROJECT_ID }}
+        run: |
+          if [ -n "$WIF_PROVIDER" ] && [ -n "$WIF_SA" ] && [ -n "$PROJECT_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT, or ADMIN_UI_PROJECT_ID is not configured. Skipping Cloud Run deployment."
+          fi
+
+      - name: Authenticate to Google Cloud (WIF)
+        if: steps.deploy_check.outputs.configured == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK
+        if: steps.deploy_check.outputs.configured == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        if: steps.deploy_check.outputs.configured == 'true'
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push Docker image
+        id: build_push
+        if: steps.deploy_check.outputs.configured == 'true'
+        env:
+          PROJECT_ID: ${{ vars.ADMIN_UI_PROJECT_ID }}
+          IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+        run: |
+          IMAGE_URI="${GCP_REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPOSITORY}/${CLOUD_RUN_SERVICE}:${IMAGE_TAG}"
+          LATEST_URI="${GCP_REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPOSITORY}/${CLOUD_RUN_SERVICE}:latest"
+          docker build -f admin-ui/Dockerfile -t "${IMAGE_URI}" -t "${LATEST_URI}" admin-ui
+          docker push "${IMAGE_URI}"
+          docker push "${LATEST_URI}"
+          echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Cloud Run
+        id: deploy
+        if: steps.deploy_check.outputs.configured == 'true'
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ env.CLOUD_RUN_SERVICE }}
+          region: ${{ env.GCP_REGION }}
+          project_id: ${{ vars.ADMIN_UI_PROJECT_ID }}
+          image: ${{ steps.build_push.outputs.image_uri }}
+          flags: "--no-allow-unauthenticated"
+
+      - name: Show deployed Cloud Run URL
+        if: steps.deploy_check.outputs.configured == 'true'
+        run: echo "Deployed Admin UI to ${{ steps.deploy.outputs.url }}"
