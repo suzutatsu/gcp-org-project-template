@@ -1,0 +1,15 @@
+org_id         = "123456789012"
+default_region = "asia-northeast1"
+
+# Optional: Restrict IAM principals to your Google Workspace / Cloud Identity customer ID
+# allowed_customer_ids = ["C01234567"]
+
+# Restrict regional/multi-regional GCP resources to Japan (in:jp-locations).
+# Global resources (IAM, Cloud DNS, Global LB, etc.) are automatically permitted by GCP.
+allowed_resource_locations = ["in:jp-locations"]
+
+# Optional: Restrict Essential Contacts to corporate email domain
+# allowed_contact_domains = ["@example.com"]
+
+# Set to false only when intentionally decommissioning a folder
+folder_deletion_protection = true

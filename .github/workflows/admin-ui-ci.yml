@@ -1,0 +1,62 @@
+name: Admin UI CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "admin-ui/**"
+      - "projects/catalog.json"
+      - ".github/workflows/admin-ui-ci.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "admin-ui/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-ui-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Zero-Dependency Check, Syntax & Tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: admin-ui
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify zero external npm dependencies
+        run: |
+          if [ -f package.json ]; then
+            node -e '
+              const pkg = JSON.parse(require("node:fs").readFileSync("package.json", "utf8"));
+              const deps = Object.keys(pkg.dependencies || {});
+              const devDeps = Object.keys(pkg.devDependencies || {});
+              if (deps.length > 0 || devDeps.length > 0) {
+                console.error("External npm dependencies are not allowed:", { deps, devDeps });
+                process.exit(1);
+              }
+              console.log("Verified: 0 external npm dependencies.");
+            '
+          fi
+
+      - name: Syntax check (node --check)
+        run: |
+          find . -type f \( -name "*.mjs" -o -name "*.js" \) ! -path "*/node_modules/*" -print0 | xargs -0 -n1 node --check
+
+      - name: Run built-in test suite (node --test)
+        run: node --test

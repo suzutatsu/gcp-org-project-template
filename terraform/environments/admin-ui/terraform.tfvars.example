@@ -1,0 +1,25 @@
+project_id = "corp-platform-admin-prod"
+region     = "asia-northeast1"
+
+service_name                    = "gcp-project-admin-ui"
+artifact_registry_repository_id = "admin-ui"
+image_tag                       = "latest"
+
+github_repo   = "your-org/gcp-org-project-template"
+github_branch = "main"
+
+# Set to true if using Gemini API for unstructured request extraction
+enable_gemini_api_key_secret = false
+
+# Default restricts access to Internal / External Load Balancer (with IAP).
+# If accessing directly via IAM-authenticated Cloud Run URL, set INGRESS_TRAFFIC_ALL.
+ingress = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+
+# Grant roles/run.invoker ONLY to authorized platform admins / groups (never allUsers)
+invoker_members = [
+  "group:platform-admins@example.com",
+]
+
+min_instances       = 0
+max_instances       = 3
+deletion_protection = true

@@ -1,0 +1,206 @@
+name: Terraform Projects (Project Factory)
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "terraform/modules/**"
+      - "terraform/environments/projects/**"
+      - "projects/catalog.json"
+      - ".github/workflows/terraform-projects.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "terraform/modules/**"
+      - "terraform/environments/projects/**"
+      - "projects/catalog.json"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Terraform action to run (requires WIF secrets)"
+        required: true
+        default: "plan"
+        type: choice
+        options:
+          - plan
+          - apply
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+concurrency:
+  group: terraform-projects-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TF_WORKING_DIR: terraform/environments/projects
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  validate-and-plan:
+    name: Validate & Plan (Projects)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate catalog.json syntax
+        run: jq empty projects/catalog.json
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive terraform/
+
+      - name: Terraform Init (Validation Only)
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init -backend=false
+
+      - name: Terraform Validate
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform validate
+
+      - name: Check GCP Workload Identity Federation configuration
+        id: wif_check
+        env:
+          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_SA: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$WIF_PROVIDER" ] && [ -n "$WIF_SA" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GCP_WORKLOAD_IDENTITY_PROVIDER or GCP_SERVICE_ACCOUNT secret is not set. Skipping GCP plan."
+          fi
+
+      - name: Authenticate to Google Cloud (WIF)
+        if: steps.wif_check.outputs.configured == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Terraform Init (Remote Backend)
+        if: steps.wif_check.outputs.configured == 'true'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          if [ -n "$TF_STATE_BUCKET" ]; then
+            terraform init -reconfigure -backend-config="bucket=$TF_STATE_BUCKET"
+          else
+            terraform init -reconfigure
+          fi
+
+      - name: Terraform Plan
+        id: plan
+        if: steps.wif_check.outputs.configured == 'true'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_VAR_billing_account: ${{ secrets.GCP_BILLING_ACCOUNT }}
+          TF_VAR_org_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+        run: terraform plan -no-color
+
+      - name: Comment Plan on Pull Request
+        if: >-
+          steps.wif_check.outputs.configured == 'true' &&
+          github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const output = `#### Terraform Projects Plan 📖 \`${{ steps.plan.outcome }}\`
+
+            承認者がこの PR の変更内容および Plan 結果を確認・マージすると、\`production\` 環境で \`terraform apply\` が実行されます。
+
+            <details><summary>Show Plan</summary>
+
+            \`\`\`terraform
+            ${(process.env.PLAN_OUTPUT || '').slice(0, 60000)}
+            \`\`\`
+
+            </details>
+
+            *Triggered by: @${{ github.actor }}, Event: \`${{ github.event_name }}\`*`;
+
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: output
+            });
+        env:
+          PLAN_OUTPUT: ${{ steps.plan.outputs.stdout }}
+
+  apply:
+    name: Apply (Projects / Production)
+    needs: validate-and-plan
+    environment: production
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'apply')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Check GCP Workload Identity Federation configuration
+        id: wif_check
+        env:
+          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_SA: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$WIF_PROVIDER" ] && [ -n "$WIF_SA" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GCP_WORKLOAD_IDENTITY_PROVIDER or GCP_SERVICE_ACCOUNT secret is not set. Skipping GCP apply."
+          fi
+
+      - name: Authenticate to Google Cloud (WIF)
+        if: steps.wif_check.outputs.configured == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Terraform Init (Remote Backend)
+        if: steps.wif_check.outputs.configured == 'true'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          if [ -n "$TF_STATE_BUCKET" ]; then
+            terraform init -reconfigure -backend-config="bucket=$TF_STATE_BUCKET"
+          else
+            terraform init -reconfigure
+          fi
+
+      - name: Terraform Plan (Apply Target)
+        if: steps.wif_check.outputs.configured == 'true'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_VAR_billing_account: ${{ secrets.GCP_BILLING_ACCOUNT }}
+          TF_VAR_org_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+        run: terraform plan -no-color -out=tfplan
+
+      - name: Terraform Apply
+        if: steps.wif_check.outputs.configured == 'true'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_VAR_billing_account: ${{ secrets.GCP_BILLING_ACCOUNT }}
+          TF_VAR_org_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+        run: terraform apply -auto-approve tfplan

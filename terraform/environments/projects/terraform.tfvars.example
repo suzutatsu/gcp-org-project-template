@@ -1,0 +1,31 @@
+default_region  = "asia-northeast1"
+billing_account = "012345-6789AB-CDEF01"
+
+# Option A: Read folder_ids from the org environment GCS remote state
+# use_remote_state = true
+# org_state_bucket = "your-org-terraform-state-bucket"
+# org_state_prefix = "terraform/environments/org"
+
+# Option B: Pass folder_ids and environment_tag_value_ids directly (output from terraform/environments/org)
+use_remote_state = false
+folder_ids = {
+  internal = "111111111111"
+  external = "222222222222"
+  sandbox  = "333333333333"
+  admin    = "444444444444"
+}
+environment_tag_value_ids = {
+  prod    = "tagValues/100000000001"
+  stg     = "tagValues/100000000002"
+  dev     = "tagValues/100000000003"
+  test    = "tagValues/100000000004"
+  sandbox = "tagValues/100000000004"
+}
+
+# Default is "DELETE": closed projects are scheduled for GCP deletion with up to a 30-day
+# recovery window before permanent purge. Use "PREVENT" to block deletion or "ABANDON"
+# to remove from Terraform state without deleting the GCP project.
+deletion_policy = "DELETE"
+
+enable_budget_alert     = true
+budget_alert_thresholds = [0.5, 0.8, 1.0]
