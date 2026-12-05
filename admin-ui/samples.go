@@ -1,10 +1,12 @@
-export const SAMPLE_REQUESTS = [
-  {
-    id: "bigquery-analytics",
-    label: "BigQuery分析案件",
-    badge: "情報充実",
-    description: "社内データ分析基盤の本番/開発プロジェクト申請（ほぼ全項目記載）",
-    text: `お疲れ様です！新規GCPプロジェクトの作成をお願いします。
+package main
+
+var sampleRequests = []SampleRequest{
+	{
+		ID:          "bigquery-analytics",
+		Label:       "BigQuery分析案件",
+		Badge:       "情報充実",
+		Description: "社内データ分析基盤の本番/開発プロジェクト申請（ほぼ全項目記載）",
+		Text: `お疲れ様です！新規GCPプロジェクトの作成をお願いします。
 
 ・プロジェクト名: Marketing DWH Analytics Dev
 ・プロジェクトID: corp-int-mkt-dwh-dev
@@ -20,13 +22,13 @@ export const SAMPLE_REQUESTS = [
 ・棚卸し時期: 2027-06-30
 
 よろしくお願いいたします！`,
-  },
-  {
-    id: "poc-sandbox",
-    label: "PoC検証環境",
-    badge: "例外申請あり",
-    description: "Cloud Run + Cloud SQL を使うPoC環境（外部IP例外の記載あり）",
-    text: `【GCPプロジェクト作成依頼】
+	},
+	{
+		ID:          "poc-sandbox",
+		Label:       "PoC検証環境",
+		Badge:       "例外申請あり",
+		Description: "Cloud Run + Cloud SQL を使うPoC環境（外部IP例外の記載あり）",
+		Text: `【GCPプロジェクト作成依頼】
 社内向けAIチャットボットのPoC検証のため、サンドボックス環境を1つ払い出していただけますでしょうか。
 
 プロジェクト名: Internal Chatbot PoC
@@ -41,16 +43,16 @@ export const SAMPLE_REQUESTS = [
 棚卸し時期: 6ヶ月後
 
 ※パートナー環境からの疎通テストのため、一時的に外部IP許可が必要になる見込みです。`,
-  },
-  {
-    id: "incomplete-slack",
-    label: "情報不足のリクエスト例",
-    badge: "要補完テスト",
-    description: "Slackのざっくりした依頼（未入力・要確認ハイライトの動作確認用）",
-    text: `お世話になってます！
+	},
+	{
+		ID:          "incomplete-slack",
+		Label:       "情報不足のリクエスト例",
+		Badge:       "要補完テスト",
+		Description: "Slackのざっくりした依頼（未入力・要確認ハイライトの動作確認用）",
+		Text: `お世話になってます！
 来週から顧客向けWebサービスの本番環境をGCP上に作りたくて、プロジェクトを1つ作ってもらえますか？
 とりあえず Cloud Run と Cloud Storage を使う予定です。
 申請者: watanabe@example.com
 よろしくお願いします〜`,
-  },
-];
+	},
+}

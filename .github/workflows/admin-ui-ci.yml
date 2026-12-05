@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Zero-Dependency Check, Syntax & Tests
+    name: Zero-Dependency Check, Vet, Test & Static Build (Go)
     runs-on: ubuntu-latest
 
     defaults:
@@ -34,29 +34,42 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup Go
+        uses: actions/setup-go@v5
         with:
-          node-version: "22"
+          go-version: "1.23"
+          cache: false
 
-      - name: Verify zero external npm dependencies
+      - name: Verify zero external Go module dependencies
         run: |
-          if [ -f package.json ]; then
-            node -e '
-              const pkg = JSON.parse(require("node:fs").readFileSync("package.json", "utf8"));
-              const deps = Object.keys(pkg.dependencies || {});
-              const devDeps = Object.keys(pkg.devDependencies || {});
-              if (deps.length > 0 || devDeps.length > 0) {
-                console.error("External npm dependencies are not allowed:", { deps, devDeps });
-                process.exit(1);
-              }
-              console.log("Verified: 0 external npm dependencies.");
-            '
+          if [ ! -f go.mod ]; then
+            echo "admin-ui/go.mod not found"
+            exit 1
+          fi
+          if grep -Eq '^[[:space:]]*require([[:space:]]|\()' go.mod; then
+            echo "External Go module dependencies (require) are not allowed in go.mod:"
+            cat go.mod
+            exit 1
+          fi
+          echo "Verified: 0 external Go module dependencies in go.mod."
+
+      - name: Check formatting (gofmt)
+        run: |
+          UNFORMATTED=$(gofmt -l .)
+          if [ -n "$UNFORMATTED" ]; then
+            echo "The following Go files are not properly formatted (run 'gofmt -w .'):"
+            echo "$UNFORMATTED"
+            exit 1
           fi
 
-      - name: Syntax check (node --check)
-        run: |
-          find . -type f \( -name "*.mjs" -o -name "*.js" \) ! -path "*/node_modules/*" -print0 | xargs -0 -n1 node --check
+      - name: Run go vet
+        run: go vet ./...
 
-      - name: Run built-in test suite (node --test)
-        run: node --test
+      - name: Run unit tests with race detector
+        run: go test -v -race ./...
+
+      - name: Verify static Linux binary build (CGO_ENABLED=0)
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+        run: go build -trimpath -ldflags="-s -w" -o /tmp/admin-ui .

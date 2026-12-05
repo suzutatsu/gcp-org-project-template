@@ -1,7 +1,7 @@
 # Dependabot configuration (v2)
-# Note: admin-ui/ is intentionally zero-dependency pure Node.js (no external npm packages),
-# so the npm ecosystem is not needed. Only GitHub Actions, Docker base image, and Terraform
-# providers/modules are tracked.
+# admin-ui/ uses Go standard library only (0 external dependencies) + distroless container
+# and Vanilla HTML/CSS/JS (0 npm packages). We track GitHub Actions, Docker base images
+# (golang / distroless), Go module/toolchain updates, and Terraform providers/modules.
 version: 2
 
 updates:
@@ -37,6 +37,25 @@ updates:
       - "docker"
     groups:
       docker-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "gomod"
+    directory: "/admin-ui"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Tokyo"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "go"
+    groups:
+      gomod-minor-patch:
         patterns:
           - "*"
         update-types:
