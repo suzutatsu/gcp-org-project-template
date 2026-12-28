@@ -66,6 +66,57 @@ variable "allowed_contact_domains" {
   default     = []
 }
 
+variable "allowed_cloud_run_ingress" {
+  description = "List of allowed Cloud Run ingress values for run.allowedIngress. Defaults to internal and Cloud Load Balancing only."
+  type        = list(string)
+  default     = ["is:internal", "is:internal-and-cloud-load-balancing"]
+}
+
+variable "allowed_cloudfunctions_ingress" {
+  description = "List of allowed Cloud Functions Gen1 ingress values for cloudfunctions.allowedIngressSettings. Defaults to internal and GCLB only."
+  type        = list(string)
+  default     = ["is:ALLOW_INTERNAL_ONLY", "is:ALLOW_INTERNAL_AND_GCLB"]
+}
+
+variable "allowed_load_balancer_types" {
+  description = "Optional list of allowed Cloud Load Balancer types (e.g. [\"in:INTERNAL\"]) for compute.restrictLoadBalancerCreationForTypes."
+  type        = list(string)
+  default     = []
+}
+
+variable "essential_contacts" {
+  description = "Optional map of email address to Essential Contacts subscription settings at the organization level (free)."
+  type = map(object({
+    notification_category_subscriptions = list(string)
+    language_tag                        = optional(string, "ja")
+  }))
+  default = {}
+}
+
+variable "audit_log_services" {
+  description = "Optional map of GCP service names to Data Access Audit Log types (e.g. secretmanager, cloudkms, iam)."
+  type        = map(list(string))
+  default     = {}
+}
+
+variable "org_log_sink_name" {
+  description = "Name of the optional organization-level aggregated Cloud Logging sink."
+  type        = string
+  default     = "org-audit-log-sink"
+}
+
+variable "org_log_sink_destination" {
+  description = "Optional destination URI for the organization-level Cloud Logging sink. Leave null to skip."
+  type        = string
+  default     = null
+}
+
+variable "org_log_sink_filter" {
+  description = "Cloud Logging filter for the organization-level aggregated sink."
+  type        = string
+  default     = "logName:\"logs/cloudaudit.googleapis.com%2Factivity\" OR logName:\"logs/cloudaudit.googleapis.com%2Fsystem_event\" OR logName:\"logs/cloudaudit.googleapis.com%2Fpolicy\""
+}
+
 variable "custom_constraints" {
   description = "Optional custom Org Policy v2 constraints to create and enforce at the organization level."
   type = map(object({

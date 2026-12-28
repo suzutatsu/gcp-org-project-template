@@ -13,6 +13,7 @@
 terraform/
 ├── modules/
 │   ├── org-policies/       # Organization Policy v2 によるセキュリティベースライン
+│   ├── org-governance/     # Essential Contacts・低コスト監査ログ・組織ログ集約シンク
 │   ├── org-tags/           # Resource Manager 環境タグ (environment: Production/Staging/Development/Test)
 │   ├── folders/            # GCP フォルダ階層の作成
 │   ├── project-factory/    # プロジェクト作成・API・IAM・ラベル・環境タグ紐付け・予算・例外ポリシー
@@ -46,6 +47,9 @@ Org Policy v2 (`google_org_policy_policy` / `google_org_policy_custom_constraint
 | Storage | `storage.uniformBucketLevelAccess` | `enforce = "TRUE"` | バケット単位の均一なアクセス制御を強制 |
 | Storage | `storage.publicAccessPrevention` | `enforce = "TRUE"` | Cloud Storage のパブリック公開を防止 |
 | Cloud SQL | `sql.restrictPublicIp` | `enforce = "TRUE"` | Cloud SQL インスタンスへのパブリック IP 付与を禁止 |
+| Cloud SQL | `sql.restrictAuthorizedNetworks` | `enforce = "TRUE"` | Cloud SQL の Authorized Networks (`0.0.0.0/0` 等の外部許可) を禁止 |
+| Cloud Run | `run.allowedIngress` | `allowed_values = ["is:internal", "is:internal-and-cloud-load-balancing"]` | Cloud Run / Cloud Functions Gen2 の直接パブリック公開 (`is:all`) を禁止 |
+| Cloud Functions | `cloudfunctions.allowedIngressSettings` | `allowed_values = ["is:ALLOW_INTERNAL_ONLY", "is:ALLOW_INTERNAL_AND_GCLB"]` | Cloud Functions Gen1 の `ALLOW_ALL` を禁止 |
 | Location | `gcp.resourceLocations` | `allowed_values = ["in:jp-locations"]` | リージョン／マルチリージョンリソースの作成先を日本リージョンに限定（※1） |
 
 > ※1 `constraints/gcp.resourceLocations` は GCP 仕様上 `"global"` を値として指定できず、IAM・Cloud DNS・Global Load Balancer 等のグローバルリソースは自動的に制約対象外として許可されます。そのため `["in:jp-locations"]` のみで「日本リージョン限定＋グローバルリソース許可」が実現されます。
@@ -54,9 +58,22 @@ Org Policy v2 (`google_org_policy_policy` / `google_org_policy_custom_constraint
 
 `terraform.tfvars` で値を設定すると有効化されます。
 
-- `allowed_customer_ids`: `iam.allowedPolicyMemberDomains` により、自社 Google Workspace / Cloud Identity 顧客 ID のみに IAM 付与を制限
+- `allowed_customer_ids`: `iam.allowedPolicyMemberDomains` により、自社 Google Workspace / Cloud Identity 顧客 ID のみに IAM 付与を制限（外部ドメインおよび `allUsers` / `allAuthenticatedUsers` を組織全体でブロック・強く推奨）
+- `allowed_load_balancer_types`: `compute.restrictLoadBalancerCreationForTypes` により、外部 LB の作成を禁止（例: `["in:INTERNAL"]`）
 - `allowed_contact_domains`: `essentialcontacts.allowedContactDomains` により、Essential Contacts の通知先ドメインを自社ドメインに制限
 - `custom_constraints`: `google_org_policy_custom_constraint` による任意のカスタム制約を追加・強制可能
+
+---
+
+## 1.5 組織ガバナンス基盤 (`modules/org-governance` — 無料〜低コスト)
+
+`environments/org` に組み込まれており、`terraform.tfvars` で必要な項目を有効化できます。
+
+- **Essential Contacts (`google_essential_contacts_contact` / 無料)**: `essential_contacts` マップを指定すると、`SECURITY` / `BILLING` / `SUSPENSION` / `TECHNICAL` 等の重要通知先を組織レベルで登録
+- **低コスト Data Access Audit Logs (`google_organization_iam_audit_config`)**: 全サービス有効化による課金膨張を避けるため、デフォルト空。`audit_log_services` に高機密サービス（例: `secretmanager.googleapis.com`, `cloudkms.googleapis.com`, `iam.googleapis.com`）のみ `ADMIN_READ` / `DATA_WRITE` を指定可能
+- **組織ログ集約シンク (`google_logging_organization_sink`)**: `org_log_sink_destination` を指定すると、配下全プロジェクトの Admin Activity / System Event / Policy Denied 監査ログを GCS / BigQuery / Log Bucket へ集約
+- **Security Command Center (SCC) Standard ティア（無料・推奨）**:
+  - SCC Standard ティアは組織レベルで無料利用でき、公開バケット・過剰 IAM・MFA 未設定等の Security Health Analytics 検知が可能です。初回オンボーディングは GCP コンソール（**Security → Security Command Center → Standard ティアを選択**）から有効化してください。
 
 ---
 
@@ -108,11 +125,12 @@ Google Cloud Console のヘッダー上で本番（Production）と開発（Deve
 4. **ベースライン IAM (`google_project_iam_member`)**:
    - `owner_email` に `owner_role`（デフォルト: `roles/editor`）
    - `requester_email`（オーナーと異なる場合）に `requester_role`（デフォルト: `roles/viewer`）
-5. **月次予算アラート (`google_billing_budget`)**: `monthly_budget_jpy > 0` の場合、JPY 建ての月次予算と閾値アラート（デフォルト 50% / 80% / 100%）を作成
+5. **月次予算アラート (`google_billing_budget`)**: `monthly_budget_jpy > 0` の場合、JPY 建ての月次予算と実績閾値アラート（`CURRENT_SPEND`: デフォルト 50% / 80% / 100%）に加え、**月末予測 100% アラート (`FORECASTED_SPEND`: デフォルト 100%)** を作成
 6. **環境タグの自動紐付け (`google_tags_tag_binding`)**: プロジェクトの `environment` に応じて組織の `environment` タグ値（`Production` / `Staging` / `Development` / `Test`）を自動バインド
 7. **プロジェクト単位の Org Policy 例外（承認時のみ）**:
    - `org_policy_overrides.allow_external_ip = true`: `compute.vmExternalIpAccess` を当該プロジェクトのみ許可
    - `org_policy_overrides.allow_sa_key_creation = true`: `iam.disableServiceAccountKeyCreation` を当該プロジェクトのみ解除
+   - `org_policy_overrides.allow_public_cloud_run = true`: `run.allowedIngress` に `is:all` を当該プロジェクトのみ許可
 
 ---
 

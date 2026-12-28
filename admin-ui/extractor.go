@@ -53,31 +53,32 @@ type apiKeywordRule struct {
 }
 
 var (
-	linePrefixTrimRegex  = regexp.MustCompile(`^[\s:：\-・*]+`)
-	lineSuffixTrimRegex  = regexp.MustCompile(`[\s。、.,]+$`)
-	placeholderValRegex  = regexp.MustCompile(`(?i)^(未定|不明|なし|tbd|n/a|-|ー)$`)
-	budgetManRegex       = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)\s*万(?:円)?`)
-	budgetYenRegex       = regexp.MustCompile(`(?i)(?:¥|￥|JPY\s*)([0-9,]+)|([0-9,]+)\s*円`)
-	budgetPlainRegex     = regexp.MustCompile(`([0-9,]+)`)
-	isoDateMatchRegex    = regexp.MustCompile(`\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b`)
-	jpDateMatchRegex     = regexp.MustCompile(`(20\d{2})年\s*(\d{1,2})月\s*(\d{1,2})日`)
-	jpYMDateMatchRegex   = regexp.MustCompile(`(20\d{2})年\s*(\d{1,2})月`)
-	relMonthsRegex       = regexp.MustCompile(`(\d+)\s*(?:ヶ|か|カ)月後`)
-	oneYearLaterRegex    = regexp.MustCompile(`1年後|一年後`)
-	envProdRegex         = regexp.MustCompile(`(?i)\b(?:prod|production)\b|本番`)
-	envStgRegex          = regexp.MustCompile(`(?i)\b(?:stg|staging)\b|ステージング`)
-	envSandboxRegex      = regexp.MustCompile(`(?i)\b(?:sandbox|sbx|poc)\b|サンドボックス|技術検証|お試し`)
-	envTestRegex         = regexp.MustCompile(`(?i)\b(?:test|qa)\b|テスト(?:環境)?|結合テスト`)
-	envDevRegex          = regexp.MustCompile(`(?i)\b(?:dev|development)\b|開発(?:環境)?`)
-	folderSandboxRegex   = regexp.MustCompile(`(?i)\bsandbox\b|\bpoc\b|サンドボックス|技術検証|検証用`)
-	folderExternalRegex  = regexp.MustCompile(`(?i)\bexternal\b|社外公開|顧客向け|お客様向け|外部公開|エンドユーザー向け|サービス本番`)
-	folderAdminRegex     = regexp.MustCompile(`(?i)\badmin\b|組織管理|共通基盤|情シス|セキュリティ基盤|監査|インフラ管理`)
-	folderInternalRegex  = regexp.MustCompile(`(?i)\binternal\b|社内(?:利用|向け|ツール|分析|業務)|データ分析|開発部|エンジニアリング`)
-	emailFinderRegex     = regexp.MustCompile(`[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}`)
-	costCenterCodeRegex  = regexp.MustCompile(`(?i)\b(CC-[A-Z0-9-]{2,12})\b`)
-	explicitAPIRegex     = regexp.MustCompile(`(?i)[a-z0-9-]+\.googleapis\.com`)
-	allowExternalIPRegex = regexp.MustCompile(`(?i)外部\s*ip.*?(?:必要|許可|利用|希望|あり|有効)|external\s*ip.*?(?:need|allow|enable|yes|true)`)
-	allowSAKeyRegex      = regexp.MustCompile(`(?i)(?:サービスアカウントキー|sa\s*キー|sa\s*key).*?(?:必要|許可|発行|作成|希望|あり|有効)`)
+	linePrefixTrimRegex      = regexp.MustCompile(`^[\s:：\-・*]+`)
+	lineSuffixTrimRegex      = regexp.MustCompile(`[\s。、.,]+$`)
+	placeholderValRegex      = regexp.MustCompile(`(?i)^(未定|不明|なし|tbd|n/a|-|ー)$`)
+	budgetManRegex           = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)\s*万(?:円)?`)
+	budgetYenRegex           = regexp.MustCompile(`(?i)(?:¥|￥|JPY\s*)([0-9,]+)|([0-9,]+)\s*円`)
+	budgetPlainRegex         = regexp.MustCompile(`([0-9,]+)`)
+	isoDateMatchRegex        = regexp.MustCompile(`\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b`)
+	jpDateMatchRegex         = regexp.MustCompile(`(20\d{2})年\s*(\d{1,2})月\s*(\d{1,2})日`)
+	jpYMDateMatchRegex       = regexp.MustCompile(`(20\d{2})年\s*(\d{1,2})月`)
+	relMonthsRegex           = regexp.MustCompile(`(\d+)\s*(?:ヶ|か|カ)月後`)
+	oneYearLaterRegex        = regexp.MustCompile(`1年後|一年後`)
+	envProdRegex             = regexp.MustCompile(`(?i)\b(?:prod|production)\b|本番`)
+	envStgRegex              = regexp.MustCompile(`(?i)\b(?:stg|staging)\b|ステージング`)
+	envSandboxRegex          = regexp.MustCompile(`(?i)\b(?:sandbox|sbx|poc)\b|サンドボックス|技術検証|お試し`)
+	envTestRegex             = regexp.MustCompile(`(?i)\b(?:test|qa)\b|テスト(?:環境)?|結合テスト`)
+	envDevRegex              = regexp.MustCompile(`(?i)\b(?:dev|development)\b|開発(?:環境)?`)
+	folderSandboxRegex       = regexp.MustCompile(`(?i)\bsandbox\b|\bpoc\b|サンドボックス|技術検証|検証用`)
+	folderExternalRegex      = regexp.MustCompile(`(?i)\bexternal\b|社外公開|顧客向け|お客様向け|外部公開|エンドユーザー向け|サービス本番`)
+	folderAdminRegex         = regexp.MustCompile(`(?i)\badmin\b|組織管理|共通基盤|情シス|セキュリティ基盤|監査|インフラ管理`)
+	folderInternalRegex      = regexp.MustCompile(`(?i)\binternal\b|社内(?:利用|向け|ツール|分析|業務)|データ分析|開発部|エンジニアリング`)
+	emailFinderRegex         = regexp.MustCompile(`[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}`)
+	costCenterCodeRegex      = regexp.MustCompile(`(?i)\b(CC-[A-Z0-9-]{2,12})\b`)
+	explicitAPIRegex         = regexp.MustCompile(`(?i)[a-z0-9-]+\.googleapis\.com`)
+	allowExternalIPRegex     = regexp.MustCompile(`(?i)外部\s*ip.*?(?:必要|許可|利用|希望|あり|有効)|external\s*ip.*?(?:need|allow|enable|yes|true)`)
+	allowSAKeyRegex          = regexp.MustCompile(`(?i)(?:サービスアカウントキー|sa\s*キー|sa\s*key).*?(?:必要|許可|発行|作成|希望|あり|有効)`)
+	allowPublicCloudRunRegex = regexp.MustCompile(`(?i)cloud\s*run.*?(?:外部公開|直接公開|一般公開|パブリック公開)|allow_public_cloud_run`)
 )
 
 var apiKeywordRules = []apiKeywordRule{
@@ -372,10 +373,12 @@ func extractDeterministic(text string, folders []Folder, now time.Time) Extracte
 
 	allowExtIP := allowExternalIPRegex.MatchString(text)
 	allowSAKey := allowSAKeyRegex.MatchString(text)
-	if allowExtIP || allowSAKey {
+	allowPublicRun := allowPublicCloudRunRegex.MatchString(text)
+	if allowExtIP || allowSAKey || allowPublicRun {
 		ex.OrgPolicyOverrides = &OrgPolicyOverrides{
-			AllowExternalIP:    allowExtIP,
-			AllowSAKeyCreation: allowSAKey,
+			AllowExternalIP:     allowExtIP,
+			AllowSAKeyCreation:  allowSAKey,
+			AllowPublicCloudRun: allowPublicRun,
 		}
 	}
 
@@ -641,6 +644,9 @@ func extractProjectRequest(ctx context.Context, text string, folders []Folder, o
 		}
 		if extracted.OrgPolicyOverrides.AllowSAKeyCreation {
 			warnings = append(warnings, "サービスアカウントキー作成許可（allow_sa_key_creation）の例外申請が検出されました。Workload Identity の利用を推奨します。")
+		}
+		if extracted.OrgPolicyOverrides.AllowPublicCloudRun {
+			warnings = append(warnings, "Cloud Run 外部直接公開許可（allow_public_cloud_run）の例外申請が検出されました。Cloud Load Balancing + Cloud Armor 経由の公開を推奨します。")
 		}
 	}
 

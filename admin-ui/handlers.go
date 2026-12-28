@@ -31,19 +31,21 @@ var securityHeaders = map[string]string{
 }
 
 type AppServer struct {
-	storage      StorageBackend
-	startedAt    time.Time
-	geminiAPIKey string
-	geminiModel  string
-	httpClient   *http.Client
-	publicFS     fs.FS
+	storage           StorageBackend
+	startedAt         time.Time
+	geminiAPIKey      string
+	geminiModel       string
+	allowSelfApproval bool
+	httpClient        *http.Client
+	publicFS          fs.FS
 }
 
 type AppServerOptions struct {
-	Storage      StorageBackend
-	GeminiAPIKey string
-	GeminiModel  string
-	HTTPClient   *http.Client
+	Storage           StorageBackend
+	GeminiAPIKey      string
+	GeminiModel       string
+	AllowSelfApproval bool
+	HTTPClient        *http.Client
 }
 
 func NewAppServer(opts AppServerOptions) *AppServer {
@@ -52,12 +54,13 @@ func NewAppServer(opts AppServerOptions) *AppServer {
 		panic(fmt.Sprintf("failed to load embedded public dir: %v", err))
 	}
 	return &AppServer{
-		storage:      opts.Storage,
-		startedAt:    time.Now(),
-		geminiAPIKey: opts.GeminiAPIKey,
-		geminiModel:  opts.GeminiModel,
-		httpClient:   opts.HTTPClient,
-		publicFS:     sub,
+		storage:           opts.Storage,
+		startedAt:         time.Now(),
+		geminiAPIKey:      opts.GeminiAPIKey,
+		geminiModel:       opts.GeminiModel,
+		allowSelfApproval: opts.AllowSelfApproval,
+		httpClient:        opts.HTTPClient,
+		publicFS:          sub,
 	}
 }
 
@@ -289,16 +292,17 @@ func (s *AppServer) handleGetProjects(w http.ResponseWriter, r *http.Request) {
 	}
 	summary := computeCatalogSummary(catalog, time.Now())
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":            catalog.Version,
-		"folders":            catalog.Folders,
-		"projects":           catalog.Projects,
-		"summary":            summary,
-		"storage":            s.storage.GetInfo(),
-		"current_user_email": extractAuthenticatedEmail(r),
-		"gemini_enabled":     s.geminiAPIKey != "",
-		"samples":            sampleRequests,
-		"common_apis":        commonGcpAPIs,
-		"field_labels":       fieldLabelsJA,
+		"version":             catalog.Version,
+		"folders":             catalog.Folders,
+		"projects":            catalog.Projects,
+		"summary":             summary,
+		"storage":             s.storage.GetInfo(),
+		"current_user_email":  extractAuthenticatedEmail(r),
+		"allow_self_approval": s.allowSelfApproval,
+		"gemini_enabled":      s.geminiAPIKey != "",
+		"samples":             sampleRequests,
+		"common_apis":         commonGcpAPIs,
+		"field_labels":        fieldLabelsJA,
 	})
 }
 
@@ -406,7 +410,7 @@ func (s *AppServer) handleProvision(w http.ResponseWriter, r *http.Request) {
 		fmt.Sprintf("- **棚卸し時期**: %s", newProject.ReviewDate),
 		fmt.Sprintf("- **用途**: %s", newProject.Purpose),
 		fmt.Sprintf("- **有効化API**: %s", apisStr),
-		fmt.Sprintf("- **組織ポリシー例外**: external_ip=%t, sa_key=%t", newProject.OrgPolicyOverrides.AllowExternalIP, newProject.OrgPolicyOverrides.AllowSAKeyCreation),
+		fmt.Sprintf("- **組織ポリシー例外**: external_ip=%t, sa_key=%t, public_cloud_run=%t", newProject.OrgPolicyOverrides.AllowExternalIP, newProject.OrgPolicyOverrides.AllowSAKeyCreation, newProject.OrgPolicyOverrides.AllowPublicCloudRun),
 		"",
 		"> 承認者のレビュー・マージ後に GitHub Actions で Terraform が自動実行されます。",
 	}, "\n")
@@ -514,6 +518,11 @@ func (s *AppServer) handleReview(w http.ResponseWriter, r *http.Request, project
 	}
 
 	target.ReviewDate = nextReviewDate
+	actor := extractAuthenticatedEmail(r)
+	if actor == "" {
+		actor = target.OwnerEmail
+	}
+	appendAuditLog(&target, "review_extended", actor, nowISO(time.Now()), fmt.Sprintf("棚卸し時期を %s へ延長", nextReviewDate))
 	updatedProjects := append([]Project(nil), catalog.Projects...)
 	updatedProjects[idx] = target
 	updatedCatalog := catalog
@@ -621,6 +630,7 @@ func (s *AppServer) handleClose(w http.ResponseWriter, r *http.Request, projectI
 	target.ClosedAt = nil
 	target.CloseReason = strPtr(closeReason)
 	target.Approval = approval
+	appendAuditLog(&target, "close_requested", requesterEmail, requestedAt, closeReason)
 
 	updatedProjects := append([]Project(nil), catalog.Projects...)
 	updatedProjects[idx] = target
@@ -708,9 +718,9 @@ func (s *AppServer) handleApprove(w http.ResponseWriter, r *http.Request, projec
 		writeError(w, status, err.Error(), nil)
 		return
 	}
-	approverEmail := strings.TrimSpace(body.ApproverEmail)
+	approverEmail := extractAuthenticatedEmail(r)
 	if approverEmail == "" {
-		approverEmail = extractAuthenticatedEmail(r)
+		approverEmail = strings.TrimSpace(body.ApproverEmail)
 	}
 	if !emailRegex.MatchString(approverEmail) {
 		writeError(w, http.StatusBadRequest, "承認者のメールアドレスを正しく入力してください。", nil)
@@ -736,6 +746,15 @@ func (s *AppServer) handleApprove(w http.ResponseWriter, r *http.Request, projec
 	target := catalog.Projects[idx]
 	if target.Status != "pending_approval" && target.Status != "pending_close" {
 		writeError(w, http.StatusConflict, fmt.Sprintf("プロジェクト %q は承認待ち状態ではありません (現在: %s)。", projectID, target.Status), nil)
+		return
+	}
+
+	requesterForSoD := target.RequesterEmail
+	if target.Approval != nil && strings.TrimSpace(target.Approval.RequestedBy) != "" {
+		requesterForSoD = strings.TrimSpace(target.Approval.RequestedBy)
+	}
+	if !s.allowSelfApproval && requesterForSoD != "" && strings.EqualFold(approverEmail, requesterForSoD) {
+		writeError(w, http.StatusForbidden, "職務分離ポリシーにより、申請者本人は自分の申請を承認できません。", nil)
 		return
 	}
 
@@ -780,6 +799,11 @@ func (s *AppServer) handleApprove(w http.ResponseWriter, r *http.Request, projec
 		target.ClosedAt = strPtr(ts)
 	}
 	target.Approval = approval
+	if isProvisionApproval {
+		appendAuditLog(&target, "provision_approved", approverEmail, ts, "新規プロビジョニング承認")
+	} else {
+		appendAuditLog(&target, "close_approved", approverEmail, ts, "クローズ承認")
+	}
 
 	updatedProjects := append([]Project(nil), catalog.Projects...)
 	updatedProjects[idx] = target
@@ -897,10 +921,12 @@ func (s *AppServer) handleReject(w http.ResponseWriter, r *http.Request, project
 		}
 		approval.ApprovedAt = strPtr(ts)
 		approval.WorkflowStatus = strPtr("rejected")
+		appendAuditLog(&target, "provision_rejected", approverEmail, ts, reason)
 	} else {
 		target.Status = "active"
 		target.CloseReason = nil
 		approval.WorkflowStatus = strPtr("completed")
+		appendAuditLog(&target, "close_rejected", approverEmail, ts, "クローズ申請を取消")
 	}
 	target.Approval = approval
 

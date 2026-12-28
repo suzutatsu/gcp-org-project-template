@@ -36,8 +36,16 @@ type Folder struct {
 }
 
 type OrgPolicyOverrides struct {
-	AllowExternalIP    bool `json:"allow_external_ip"`
-	AllowSAKeyCreation bool `json:"allow_sa_key_creation"`
+	AllowExternalIP     bool `json:"allow_external_ip"`
+	AllowSAKeyCreation  bool `json:"allow_sa_key_creation"`
+	AllowPublicCloudRun bool `json:"allow_public_cloud_run"`
+}
+
+type AuditEntry struct {
+	Action string `json:"action"`
+	Actor  string `json:"actor"`
+	At     string `json:"at"`
+	Note   string `json:"note"`
 }
 
 type ApprovalInfo struct {
@@ -69,6 +77,7 @@ type Project struct {
 	CloseReason        *string            `json:"close_reason"`
 	OrgPolicyOverrides OrgPolicyOverrides `json:"org_policy_overrides"`
 	Approval           *ApprovalInfo      `json:"approval,omitempty"`
+	AuditLog           []AuditEntry       `json:"audit_log,omitempty"`
 }
 
 type Catalog struct {
@@ -162,6 +171,18 @@ var fieldLabelsJA = map[string]string{
 
 func strPtr(s string) *string {
 	return &s
+}
+
+func appendAuditLog(p *Project, action, actor, at, note string) {
+	if actor == "" {
+		actor = "system"
+	}
+	p.AuditLog = append(p.AuditLog, AuditEntry{
+		Action: action,
+		Actor:  actor,
+		At:     at,
+		Note:   note,
+	})
 }
 
 func intPtr(n int) *int {
@@ -409,6 +430,14 @@ func validateNewProject(input *NewProjectInput, catalog Catalog, now time.Time) 
 			PRNumber:       nil,
 			PRURL:          nil,
 			WorkflowStatus: strPtr("pending_approval"),
+		},
+		AuditLog: []AuditEntry{
+			{
+				Action: "provision_requested",
+				Actor:  requesterEmail,
+				At:     ts,
+				Note:   "新規プロビジョニング申請",
+			},
 		},
 	}
 	return proj, nil

@@ -28,32 +28,32 @@ flowchart LR
 ```text
 .
 ├── .github/
-│   ├── dependabot.yml           # 週次バージョン・脆弱性更新監視 (Actions / Docker / Go / Terraform)
+│   ├── dependabot.yml                   # 週次バージョン・脆弱性更新監視 (Actions / Docker / Go / Terraform)
 │   └── workflows/
-│       ├── terraform-org.yml        # Org Policy・Folder・環境タグの検証 / Plan / Apply (WIF)
-│       ├── terraform-projects.yml   # 社内プロジェクト群の検証 / Plan / Apply (WIF)
-│       ├── admin-ui-ci.yml          # Admin UI のゼロ依存チェック・gofmt・go vet・go test・静的ビルド CI
-│       └── deploy-admin-ui.yml      # Admin UI の Docker ビルド & Cloud Run デプロイ (WIF)
+│       ├── terraform-org.yml            # Org Policy・Folder・環境タグ・ガバナンス基盤の検証 / Plan / Apply (WIF)
+│       ├── terraform-projects.yml       # 社内プロジェクト群の検証 / Plan / Apply (WIF)
+│       ├── terraform-drift-detection.yml # 週次 Terraform 構成ドリフト検知 (Issue自動起票 + 任意Webhook)
+│       ├── review-reminder.yml          # 週次 棚卸し期限超過・30日以内リマインド (Issue自動更新 + 任意Webhook)
+│       ├── admin-ui-ci.yml              # Admin UI のゼロ依存チェック・gofmt・go vet・go test・静的ビルド CI
+│       └── deploy-admin-ui.yml          # Admin UI の Docker ビルド & Cloud Run デプロイ (WIF)
 ├── docs/
-│   ├── admin-ui-guide.md        # Admin UI 操作ガイド（スクリーンショット付き）
-│   └── images/                  # Admin UI 各画面のスクリーンショット (5枚)
+│   ├── admin-ui-guide.md                # Admin UI 操作ガイド（スクリーンショット付き）
+│   └── images/                          # Admin UI 各画面のスクリーンショット (5枚)
 ├── projects/
-│   └── catalog.json             # フォルダおよびプロジェクト台帳 (Single Source of Truth)
+│   └── catalog.json                     # フォルダおよびプロジェクト台帳・監査履歴 (Single Source of Truth)
 ├── terraform/
 │   ├── modules/
-│   │   ├── org-policies/        # Org Policy v2 セキュリティポリシーモジュール
-│   │   ├── org-tags/            # 組織レベル Resource Manager 環境タグモジュール
-│   │   ├── folders/             # 組織配下フォルダ管理モジュール
-│   │   ├── project-factory/     # プロジェクト作成・API・IAM・予算・ラベル・環境タグ管理モジュール
-│   │   └── admin-ui-cloudrun/   # Admin UI 用 Cloud Run / Artifact Registry / Secret Manager モジュール
+│   │   ├── org-policies/                # Org Policy v2 セキュリティ＆外部公開制限ポリシーモジュール
+│   │   ├── org-governance/              # Essential Contacts・低コスト監査ログ・組織ログシンクモジュール
+│   │   ├── org-tags/                    # 組織レベル Resource Manager 環境タグモジュール
+│   │   ├── folders/                     # 組織配下フォルダ管理モジュール
+│   │   ├── project-factory/             # プロジェクト作成・API・IAM・予算(予測含む)・ラベル・環境タグ管理
+│   │   └── admin-ui-cloudrun/           # Admin UI 用 Cloud Run / Artifact Registry / Secret Manager モジュール
 │   └── environments/
-│       ├── org/                 # 組織ポリシー＆フォルダ＆環境タグ用ルートモジュール
-│       ├── docs/
-│   ├── admin-ui-guide.md        # Admin UI 操作ガイド（スクリーンショット付き）
-│   └── images/                  # Admin UI 各画面のスクリーンショット (5枚)
-├── projects/            # 社内プロジェクト群用ルートモジュール
-│       └── admin-ui/            # Admin UI (Cloud Run Service) ホスティング用ルートモジュール
-└── admin-ui/                    # 管理者向け Web UI (ゼロ依存 Go 標準ライブラリ + distroless + Vanilla HTML/CSS/JS)
+│       ├── org/                         # 組織ポリシー＆ガバナンス＆フォルダ＆環境タグ用ルートモジュール
+│       ├── projects/                    # 社内プロジェクト群用ルートモジュール
+│       └── admin-ui/                    # Admin UI (Cloud Run Service) ホスティング用ルートモジュール
+└── admin-ui/                            # 管理者向け Web UI (ゼロ依存 Go 標準ライブラリ + distroless + Vanilla HTML/CSS/JS)
 ```
 
 ### フォルダ構成（デフォルト 4 フォルダ）
@@ -93,7 +93,7 @@ Google Cloud Console には、プロジェクトに Resource Manager の標準 *
 | `iam.disableServiceAccountKeyCreation` | `enforce = true` | サービスアカウントキーの新規作成を禁止（WIF 等のキーレス認証を強制） |
 | `iam.disableServiceAccountKeyUpload` | `enforce = true` | 外部作成されたサービスアカウントキーのアップロードを禁止 |
 | `iam.automaticIamGrantsForDefaultServiceAccounts` | `enforce = true` | デフォルト SA への過剰な Editor 権限の自動付与を防止 |
-| `iam.allowedPolicyMemberDomains` | 任意（`allowed_customer_ids` 指定時） | 自社 Cloud Identity / Google Workspace ドメイン外の IAM メンバー追加を制限 |
+| `iam.allowedPolicyMemberDomains` | 任意（`allowed_customer_ids` 指定時） | 自社 Cloud Identity / Google Workspace Customer ID 外の IAM メンバーや `allUsers` / `allAuthenticatedUsers` 付与をブロック |
 
 ### Compute Engine・ネットワークセキュリティ
 | 制約名 | デフォルト設定 | 目的 |
@@ -105,17 +105,30 @@ Google Cloud Console には、プロジェクトに Resource Manager の標準 *
 | `compute.requireShieldedVm` | `enforce = true` | Shielded VM（セキュアブート・vTPM 等）を強制 |
 | `compute.skipDefaultNetworkCreation` | `enforce = true` | 新規プロジェクト作成時の `default` VPC 自動作成をスキップ |
 | `compute.vmExternalIpAccess` | `deny_all = true` | VM へのパブリック外部 IP 付与をデフォルト禁止 |
+| `compute.restrictLoadBalancerCreationForTypes` | 任意（変数指定時） | 外部ロードバランサー（`EXTERNAL_*`）の作成を制限したい場合に許可タイプを指定可能 |
 
-### Storage・Cloud SQL・その他ガバナンス
+### Cloud Run・Cloud Functions・Storage・Cloud SQL・その他ガバナンス
 | 制約名 | デフォルト設定 | 目的 |
 | --- | --- | --- |
+| `run.allowedIngress` | 内部 / Cloud LB のみ許可（`all` 禁止） | Cloud Run サービスの意図しないインターネット直接公開を防止 |
+| `cloudfunctions.allowedIngressSettings` | 内部 / GCLB のみ許可（`ALLOW_ALL` 禁止） | Cloud Functions の意図しないインターネット直接公開を防止 |
 | `storage.uniformBucketLevelAccess` | `enforce = true` | Cloud Storage で均一なバケットレベルアクセスを強制 |
 | `storage.publicAccessPrevention` | `enforce = true` | Cloud Storage バケットの意図しない公開を防止 |
 | `sql.restrictPublicIp` | `enforce = true` | Cloud SQL インスタンスへのパブリック IP 付与を禁止 |
+| `sql.restrictAuthorizedNetworks` | `enforce = true` | Cloud SQL の `0.0.0.0/0` 等の外部承認済みネットワーク追加を禁止 |
 | `gcp.resourceLocations` | デフォルト有効（`["in:jp-locations"]`） | リソース作成リージョンを日本リージョン限定（`in:jp-locations`）に制限（IAM・Cloud DNS・Global LB 等のグローバルリソースは GCP 仕様上制約対象外として自動許可） |
 | `essentialcontacts.allowedContactDomains` | 任意（`allowed_contact_domains` 指定時） | 重要な通知先のメールドメインを自社ドメインに限定 |
 
-> **例外申請について**: 業務上やむを得ず特定プロジェクトでのみ外部 IP や SA キー作成を許可する必要がある場合は、`projects/catalog.json` の `org_policy_overrides`（`allow_external_ip` / `allow_sa_key_creation`）または Admin UI の例外チェックボックスからプロジェクト単位で明示的にオーバーライドできます。
+> **例外申請について**: 業務上やむを得ず特定プロジェクトでのみ外部 IP・SA キー作成・Cloud Run 直接公開を許可する必要がある場合は、`projects/catalog.json` の `org_policy_overrides`（`allow_external_ip` / `allow_sa_key_creation` / `allow_public_cloud_run`）または Admin UI の例外チェックボックスからプロジェクト単位で明示的にオーバーライドできます。
+
+### 無料〜低コストの組織ガバナンス基盤（`terraform/modules/org-governance` & CI 自動監視）
+
+- **Essential Contacts（無料）**: `essential_contacts` 変数により、組織レベルのセキュリティ・課金・アカウント停止・技術通知の連絡先（`SECURITY`, `BILLING`, `SUSPENSION`, `TECHNICAL` 等）を登録できます。
+- **低コスト Data Access Audit Logs & 組織ログシンク**: 課金膨張を抑えるためデフォルト無効とし、重要サービス（`secretmanager.googleapis.com`, `cloudkms.googleapis.com`, `iam.googleapis.com` 等）の `ADMIN_READ` / `DATA_WRITE` のみ選択的に有効化できます。`org_log_sink_destination` 指定時は組織配下ログを一元集約できます。
+- **Security Command Center (SCC) Standard ティア（無料枠）**: 公開バケットや脆弱な IAM 構成の継続検知のため、GCP コンソールから無料枠の SCC Standard ティアを有効化することを推奨しています（手順は [terraform/README.md](terraform/README.md) 参照）。
+- **予算の実績＆月末予測アラート**: `google_billing_budget` は実績 50% / 80% / 100% に加え、**月末予測 100%（`FORECASTED_SPEND`）** のアラートをデフォルト付与します。
+- **棚卸し自動リマインド（`review-reminder.yml`・無料）**: 毎週月曜 09:00 JST に期限超過・30日以内のプロジェクトを抽出し、`review-reminder` ラベル付き GitHub Issue を自動作成／コメント追記します（`NOTIFICATION_WEBHOOK_URL` 設定時は Slack / Google Chat へも通知）。
+- **構成ドリフト定期検知（`terraform-drift-detection.yml`・無料）**: 毎週日曜 03:00 JST に `org` / `projects` へ `terraform plan -detailed-exitcode` を実行し、コンソール手動変更等のドリフト（exit code `2`）を検知すると `drift-detection` ラベル付き Issue を自動起票＋任意 Webhook 通知を行います。
 
 ---
 
@@ -159,6 +172,7 @@ Admin UI は環境変数に応じて 2 つのストレージモードを自動�
 | `GITHUB_REPO` | 対象リポジトリ（例: `your-org/gcp-org-project-template`）。 |
 | `GITHUB_BRANCH` | 対象ブランチ（デフォルト: `main`）。 |
 | `GEMINI_API_KEY` | 任意。設定すると申請テキストの構造化抽出（`POST /api/extract`）で Gemini API を併用します（未設定でも決定論的パーサーで動作）。 |
+| `ALLOW_SELF_APPROVAL` | 任意（デフォルト `false`）。職務分離（SoD）により申請者本人の自己承認は `403 Forbidden` でブロックされます。ローカル検証時のみ `true` で許可可能。 |
 
 ### 3. Cloud Run Service へのデプロイ構成
 
@@ -228,7 +242,8 @@ terraform apply
 | --- | --- | --- |
 | Secret | `GCP_WORKLOAD_IDENTITY_PROVIDER` | WIF プロバイダのリソース名（`projects/.../providers/...`） |
 | Secret | `GCP_SERVICE_ACCOUNT` | Terraform / Cloud Run デプロイ実行用サービスアカウントのメールアドレス |
-| Secret | `GCP_BILLING_ACCOUNT` | プロジェクトに紐づける請求先アカウント ID（`terraform-projects.yml` 用） |
+| Secret | `GCP_BILLING_ACCOUNT` | プロジェクトに紐づける請求先アカウント ID（`terraform-projects.yml` / `terraform-drift-detection.yml` 用） |
+| Secret | `NOTIFICATION_WEBHOOK_URL` | 任意。棚卸しリマインド（`review-reminder.yml`）および構成ドリフト検知（`terraform-drift-detection.yml`）の Slack / Google Chat 互換 Webhook URL |
 | Variable | `GCP_ORG_ID` | GCP 組織 ID（数値） |
 | Variable | `TF_STATE_BUCKET` | Terraform Remote State 用 GCS バケット名（任意） |
 | Variable | `ADMIN_UI_PROJECT_ID` | Admin UI（Cloud Run / Artifact Registry）をホストする GCP プロジェクト ID（`deploy-admin-ui.yml` 用） |
@@ -254,10 +269,10 @@ Admin UI のプロジェクト一覧（`/projects`）上で、**GitHub の画面
 
 ### 1. 新規払い出し（申請 → UI 内承認 → 自動プロビジョニング）
 1. 管理者が Admin UI（`/`）の「利用者リクエスト貼り付け欄」に Slack やメールの申請文を貼り付け、**「リクエストから抽出」** をクリックします。
-2. 抽出されなかった必須項目は **「未入力・要確認」** としてハイライトされるため、管理者が確認・補完します（プロジェクト ID 形式チェック、環境分類・GCP `environment` タグ確認、予算、棚卸し期日のデフォルト +6 ヶ月設定など）。
-3. **「プロビジョニング実行（承認申請）」** を押すと、`projects/catalog.json` に `status: "pending_approval"` として登録されます（GitHub API モード時は PR 作成および `approval.pr_number` / `pr_url` を記録）。
-4. 承認者は **プロジェクト一覧（`/projects`）** の「承認待ち」フィルタから対象行を確認し、表内の **「承認して実行」**（または **「却下」**）ボタンをクリックします。承認者メールは Cloud Run / IAP の `X-Goog-Authenticated-User-Email` ヘッダから自動プリセットされます。
-5. 承認確定（`POST /api/projects/:id/approve`）によりステータスが `active` へ遷移し、GitHub API モードでは PR マージ／`main` 反映および `terraform-projects.yml`（`workflow_dispatch`, `action=apply`）が自動起動されます。反映の進捗（`申請済み → 承認待ち → Terraform反映 → 稼働中` や Actions 実行状態）は一覧表内でリアルタイムに確認できます。
+2. 抽出されなかった必須項目は **「未入力・要確認」** としてハイライトされるため、管理者が確認・補完します（プロジェクト ID 形式チェック、環境分類・GCP `environment` タグ確認、**Sandbox 選択時の棚卸し 3 ヶ月・月次予算 30,000 円自動プリセット**、組織ポリシー例外チェックなど）。
+3. **「プロビジョニング実行（承認申請）」** を押すと、`projects/catalog.json` に `status: "pending_approval"` および操作監査履歴（`audit_log`）が自動記録されます（GitHub API モード時は PR 作成および `approval.pr_number` / `pr_url` を記録）。
+4. 承認者は **プロジェクト一覧（`/projects`）** の「承認待ち」フィルタから対象行を確認し、表内の **「承認して実行」**（または **「却下」**）ボタンをクリックします。承認者メールは Cloud Run / IAP の `X-Goog-Authenticated-User-Email` ヘッダから自動プリセットされ、**職務分離（SoD）チェック**により申請者本人の自己承認は UI・API 双方（`403 Forbidden`）でブロックされます。
+5. 承認確定（`POST /api/projects/:id/approve`）によりステータスが `active` へ遷移し、すべての申請・承認・却下・棚卸し・クローズ操作は `audit_log` に自動追記され、一覧表の各行にある **「履歴」** ボタンから監査履歴モーダルで確認できます。GitHub API モードでは PR マージ／`main` 反映および `terraform-projects.yml`（`workflow_dispatch`, `action=apply`）が自動起動され、反映の進捗は一覧表内で確認できます。
 
 ### 2. 定期棚卸し（インベントリレビュー）
 1. 管理者は **プロジェクト一覧・棚卸し (`/projects`)** 画面で KPI（総数・承認待ち・稼働中・棚卸し期限超過/間近・クローズ済み）および環境分類バッジ（`prod` / `stg` / `dev` / `test` / `sandbox`）を確認します。

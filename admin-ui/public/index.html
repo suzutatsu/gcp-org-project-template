@@ -185,6 +185,9 @@
                     <div class="panel-header">
                       <h2 class="panel-title">2. 責任者・コスト管理・棚卸し</h2>
                     </div>
+                    <div id="sandbox-preset-note" class="preset-note hidden">
+                      Sandbox プリセット適用: 棚卸し期限 3ヶ月後 / 月次予算上限 30,000円（手動変更可）
+                    </div>
                     <div class="form-grid">
                       <div class="field" data-field="owner_email">
                         <div class="field-label-row">
@@ -319,7 +322,7 @@
                       <h2 class="panel-title">4. 組織ポリシー例外（原則オフ）</h2>
                     </div>
                     <div class="security-callout">
-                      デフォルトでは組織ポリシーにより「VM外部IP禁止」「SAキー作成禁止」が強制されます。例外を有効化する場合はセキュリティレビュー承認が必要です。
+                      デフォルトでは組織ポリシーにより「VM外部IP禁止」「SAキー作成禁止」「Cloud Run外部直接公開禁止」が強制されます。例外を有効化する場合はセキュリティレビュー承認が必要です。
                     </div>
                     <div class="checkbox-stack">
                       <label class="checkbox-card">
@@ -335,6 +338,15 @@
                           <div class="checkbox-title">サービスアカウントキー作成を許可 (allow_sa_key_creation)</div>
                           <div class="checkbox-desc">
                             静的JSONキーの発行を許可します（Workload Identity Federation 推奨）。
+                          </div>
+                        </div>
+                      </label>
+                      <label class="checkbox-card">
+                        <input id="f-allow-public-cloud-run" type="checkbox" />
+                        <div>
+                          <div class="checkbox-title">Cloud Run の外部直接公開 (all) を許可 (allow_public_cloud_run)</div>
+                          <div class="checkbox-desc">
+                            非推奨・要承認: Cloud Run の ingress=all を許可します（原則 Cloud LB 経由を推奨）。
                           </div>
                         </div>
                       </label>
@@ -534,11 +546,38 @@
             <div class="field-hint">Cloud Run / IAP 認証ヘッダがある場合は自動入力されます。</div>
           </div>
 
+          <div id="approve-modal-sod-warning" class="alert alert-danger hidden" role="alert">
+            職務分離ポリシー（SoD）により、申請者本人は自分の申請を承認できません。別の承認者のメールアドレスを指定してください。
+          </div>
+
           <div id="approve-modal-error" class="alert alert-error hidden" role="alert"></div>
         </div>
         <div class="modal-footer">
           <button id="btn-cancel-approve" type="button" class="btn btn-secondary">キャンセル</button>
           <button id="btn-confirm-approve" type="button" class="btn btn-primary">承認して実行</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Audit History Modal -->
+    <div id="audit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="audit-modal-title">
+      <div class="modal-card modal-card-wide">
+        <div class="modal-header">
+          <h2 id="audit-modal-title" class="modal-title">操作監査履歴</h2>
+          <button id="btn-audit-modal-x" type="button" class="icon-btn" aria-label="閉じる">&times;</button>
+        </div>
+        <div class="modal-body">
+          <dl class="modal-meta">
+            <dt>プロジェクト名</dt>
+            <dd id="audit-modal-name"></dd>
+            <dt>プロジェクトID</dt>
+            <dd id="audit-modal-id" class="mono"></dd>
+          </dl>
+          <div id="audit-timeline" class="audit-timeline"></div>
+          <div id="audit-empty" class="empty-state hidden">監査履歴はまだ記録されていません。</div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-close-audit" type="button" class="btn btn-secondary">閉じる</button>
         </div>
       </div>
     </div>

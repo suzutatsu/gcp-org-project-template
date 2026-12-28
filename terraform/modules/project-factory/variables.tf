@@ -118,9 +118,15 @@ variable "monthly_budget_jpy" {
 }
 
 variable "budget_alert_thresholds" {
-  description = "List of budget spend threshold ratios (e.g. [0.5, 0.8, 1.0])."
+  description = "List of actual spend budget threshold ratios (CURRENT_SPEND, e.g. [0.5, 0.8, 1.0])."
   type        = list(number)
   default     = [0.5, 0.8, 1.0]
+}
+
+variable "budget_forecasted_thresholds" {
+  description = "List of forecasted end-of-month budget threshold ratios (FORECASTED_SPEND, e.g. [1.0])."
+  type        = list(number)
+  default     = [1.0]
 }
 
 variable "budget_notification_channels" {
@@ -138,12 +144,14 @@ variable "budget_pubsub_topic" {
 variable "org_policy_overrides" {
   description = "Explicitly approved per-project organization policy exceptions."
   type = object({
-    allow_external_ip     = optional(bool, false)
-    allow_sa_key_creation = optional(bool, false)
+    allow_external_ip      = optional(bool, false)
+    allow_sa_key_creation  = optional(bool, false)
+    allow_public_cloud_run = optional(bool, false)
   })
   default = {
-    allow_external_ip     = false
-    allow_sa_key_creation = false
+    allow_external_ip      = false
+    allow_sa_key_creation  = false
+    allow_public_cloud_run = false
   }
 }
 

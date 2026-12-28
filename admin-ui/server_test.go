@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-func newTestHTTPServer(t *testing.T) *httptest.Server {
+func newTestHTTPServerWithOpts(t *testing.T, allowSelfApproval bool) *httptest.Server {
 	t.Helper()
 	tmpDir := t.TempDir()
 	catalogPath := filepath.Join(tmpDir, "projects", "catalog.json")
@@ -26,10 +26,17 @@ func newTestHTTPServer(t *testing.T) *httptest.Server {
 	}
 
 	storage := NewLocalStorageBackend(catalogPath, tmpDir)
-	app := NewAppServer(AppServerOptions{Storage: storage})
+	app := NewAppServer(AppServerOptions{
+		Storage:           storage,
+		AllowSelfApproval: allowSelfApproval,
+	})
 	srv := httptest.NewServer(app)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func newTestHTTPServer(t *testing.T) *httptest.Server {
+	return newTestHTTPServerWithOpts(t, false)
 }
 
 func doJSONRequest(t *testing.T, client *http.Client, method, url string, payload any, headers map[string]string) (*http.Response, []byte) {
@@ -151,8 +158,9 @@ func TestServerFullApprovalLifecycle(t *testing.T) {
 			"monthly_budget_jpy": 120000,
 			"review_date":        "2027-06-01",
 			"org_policy_overrides": map[string]bool{
-				"allow_external_ip":     false,
-				"allow_sa_key_creation": false,
+				"allow_external_ip":      false,
+				"allow_sa_key_creation":  false,
+				"allow_public_cloud_run": true,
 			},
 		},
 	}
@@ -167,6 +175,30 @@ func TestServerFullApprovalLifecycle(t *testing.T) {
 	_ = json.Unmarshal(provBody, &provData)
 	if !provData.OK || provData.Project.Status != "pending_approval" {
 		t.Fatalf("expected pending_approval, got %+v", provData)
+	}
+	if !provData.Project.OrgPolicyOverrides.AllowPublicCloudRun {
+		t.Errorf("expected allow_public_cloud_run=true")
+	}
+	if len(provData.Project.AuditLog) != 1 || provData.Project.AuditLog[0].Action != "provision_requested" {
+		t.Errorf("expected initial provision_requested audit log, got %+v", provData.Project.AuditLog)
+	}
+
+	// Self-approval must be blocked by SoD (403 Forbidden), case-insensitive
+	sodResp, _ := doJSONRequest(t, client, http.MethodPost, srv.URL+"/api/projects/corp-ext-shop-prod/approve", map[string]string{
+		"approver_email": "SATO@example.com",
+	}, nil)
+	if sodResp.StatusCode != http.StatusForbidden {
+		t.Errorf("expected 403 on self-approval, got %d", sodResp.StatusCode)
+	}
+
+	// IAP header matching requester overrides body and must also return 403
+	sodIAPResp, _ := doJSONRequest(t, client, http.MethodPost, srv.URL+"/api/projects/corp-ext-shop-prod/approve", map[string]string{
+		"approver_email": "other@example.com",
+	}, map[string]string{
+		"X-Goog-Authenticated-User-Email": "accounts.google.com:sato@example.com",
+	})
+	if sodIAPResp.StatusCode != http.StatusForbidden {
+		t.Errorf("expected 403 when IAP user matches requester, got %d", sodIAPResp.StatusCode)
 	}
 
 	// Duplicate ID must return 400
@@ -262,6 +294,25 @@ func TestServerFullApprovalLifecycle(t *testing.T) {
 		t.Fatalf("expected closed with closed_at set, got %+v", appCloseData.Project)
 	}
 
+	// Verify audit_log captured all lifecycle transitions
+	expectedActions := []string{
+		"provision_requested",
+		"provision_approved",
+		"review_extended",
+		"close_requested",
+		"close_rejected",
+		"close_requested",
+		"close_approved",
+	}
+	if len(appCloseData.Project.AuditLog) != len(expectedActions) {
+		t.Fatalf("expected %d audit entries, got %d: %+v", len(expectedActions), len(appCloseData.Project.AuditLog), appCloseData.Project.AuditLog)
+	}
+	for i, want := range expectedActions {
+		if appCloseData.Project.AuditLog[i].Action != want {
+			t.Errorf("audit_log[%d]: expected %q, got %q", i, want, appCloseData.Project.AuditLog[i].Action)
+		}
+	}
+
 	// Closing again returns 409
 	recloseResp, _ := doJSONRequest(t, client, http.MethodPost, srv.URL+"/api/projects/corp-ext-shop-prod/close", map[string]string{
 		"close_reason": "重複",
@@ -309,5 +360,48 @@ func TestServerRejectPendingApproval(t *testing.T) {
 	_ = json.Unmarshal(rejBody, &rejData)
 	if rejData.Project.Status != "rejected" || rejData.Project.CloseReason == nil || *rejData.Project.CloseReason != "予算未承認のため却下" {
 		t.Fatalf("unexpected rejected project: %+v", rejData.Project)
+	}
+}
+
+func TestServerAllowSelfApprovalBypass(t *testing.T) {
+	srv := newTestHTTPServerWithOpts(t, true)
+	client := srv.Client()
+
+	listResp, listBody := doJSONRequest(t, client, http.MethodGet, srv.URL+"/api/projects", nil, nil)
+	if listResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", listResp.StatusCode)
+	}
+	var listData map[string]any
+	_ = json.Unmarshal(listBody, &listData)
+	if listData["allow_self_approval"] != true {
+		t.Errorf("expected allow_self_approval=true, got %v", listData["allow_self_approval"])
+	}
+
+	provResp, _ := doJSONRequest(t, client, http.MethodPost, srv.URL+"/api/provision", map[string]any{
+		"mode": "catalog_only",
+		"project": map[string]any{
+			"project_id":         "corp-sbx-self-ok",
+			"project_name":       "Self Approval Test",
+			"folder_key":         "sandbox",
+			"environment":        "sandbox",
+			"owner_email":        "self@example.com",
+			"requester_email":    "self@example.com",
+			"department":         "Engineering",
+			"cost_center":        "CC-9001",
+			"purpose":            "自己承認バイパステスト",
+			"apis":               []string{"storage.googleapis.com"},
+			"monthly_budget_jpy": 30000,
+			"review_date":        "2027-03-01",
+		},
+	}, nil)
+	if provResp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201, got %d", provResp.StatusCode)
+	}
+
+	appResp, appBody := doJSONRequest(t, client, http.MethodPost, srv.URL+"/api/projects/corp-sbx-self-ok/approve", map[string]string{
+		"approver_email": "self@example.com",
+	}, nil)
+	if appResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 when allowSelfApproval=true, got %d %s", appResp.StatusCode, string(appBody))
 	}
 }

@@ -26,6 +26,7 @@ const state = {
   },
   storage: { mode: "local", label: "Local", catalog_path: "projects/catalog.json" },
   currentUserEmail: "",
+  allowSelfApproval: false,
   workflowRuns: [],
   geminiEnabled: false,
   samples: [],
@@ -33,6 +34,8 @@ const state = {
   fieldLabels: {},
   selectedApis: new Set(["bigquery.googleapis.com", "storage.googleapis.com"]),
   missingFields: new Set(),
+  userEditedBudget: false,
+  userEditedReviewDate: false,
   closeTarget: null,
   approveTarget: null,
   lastCommands: [],
@@ -329,8 +332,28 @@ function collectFormProject() {
     org_policy_overrides: {
       allow_external_ip: $("f-allow-external-ip").checked,
       allow_sa_key_creation: $("f-allow-sa-key").checked,
+      allow_public_cloud_run: $("f-allow-public-cloud-run").checked,
     },
   };
+}
+
+function applySandboxPresetIfNeeded() {
+  const isSandbox = $("f-folder-key").value === "sandbox" || $("f-environment").value === "sandbox";
+  const noteEl = $("sandbox-preset-note");
+  if (!isSandbox) {
+    noteEl.classList.add("hidden");
+    return;
+  }
+  let applied = false;
+  if (!state.userEditedReviewDate) {
+    $("f-review-date").value = addMonths(3);
+    applied = true;
+  }
+  if (!state.userEditedBudget && $("f-budget").value.trim() === "") {
+    $("f-budget").value = "30000";
+    applied = true;
+  }
+  noteEl.classList.toggle("hidden", !applied && $("f-budget").value !== "30000");
 }
 
 function isFieldFilled(fieldName) {
@@ -460,6 +483,10 @@ async function handleExtract() {
     $("f-review-date").value = ex.review_date || addMonths(6);
     $("f-allow-external-ip").checked = Boolean(ex.org_policy_overrides?.allow_external_ip);
     $("f-allow-sa-key").checked = Boolean(ex.org_policy_overrides?.allow_sa_key_creation);
+    $("f-allow-public-cloud-run").checked = Boolean(ex.org_policy_overrides?.allow_public_cloud_run);
+    state.userEditedBudget = ex.monthly_budget_jpy !== undefined;
+    state.userEditedReviewDate = Boolean(ex.review_date);
+    applySandboxPresetIfNeeded();
 
     state.selectedApis = new Set(Array.isArray(ex.apis) ? ex.apis : []);
     state.missingFields = new Set(Array.isArray(res.missing_fields) ? res.missing_fields : []);
@@ -864,6 +891,15 @@ function renderInventory() {
       );
     }
 
+    actionButtons.push(
+      el("button", {
+        type: "button",
+        className: "btn btn-secondary btn-sm",
+        text: "履歴",
+        onClick: () => openAuditModal(p),
+      })
+    );
+
     const colActions = el("td", {}, [el("div", { className: "action-cell" }, actionButtons)]);
 
     tbody.appendChild(el("tr", {}, [colProject, colOwner, colStatus, colReview, colActions]));
@@ -986,8 +1022,56 @@ function openApproveModal(project) {
   const confirmBtn = $("btn-confirm-approve");
   confirmBtn.textContent = isClose ? "クローズを承認して実行" : "承認して実行";
   confirmBtn.className = isClose ? "btn btn-danger" : "btn btn-emerald";
+  updateApproveSoDState();
   $("approve-modal").classList.remove("hidden");
   $("approve-modal-email").focus();
+}
+
+function updateApproveSoDState() {
+  if (!state.approveTarget) return;
+  const requester = (state.approveTarget.approval?.requested_by || state.approveTarget.requester_email || "").trim().toLowerCase();
+  const approver = $("approve-modal-email").value.trim().toLowerCase();
+  const isSelf = !state.allowSelfApproval && requester !== "" && approver !== "" && requester === approver;
+  $("approve-modal-sod-warning").classList.toggle("hidden", !isSelf);
+  $("btn-confirm-approve").disabled = isSelf;
+}
+
+const AUDIT_ACTION_LABELS = {
+  provision_requested: { label: "新規申請", pillClass: "pill pill-blue" },
+  provision_approved: { label: "新規承認", pillClass: "pill pill-emerald" },
+  provision_rejected: { label: "新規却下", pillClass: "pill pill-red" },
+  review_extended: { label: "棚卸し延長", pillClass: "pill pill-blue" },
+  close_requested: { label: "クローズ申請", pillClass: "pill pill-amber" },
+  close_approved: { label: "クローズ承認", pillClass: "pill pill-slate" },
+  close_rejected: { label: "クローズ取消", pillClass: "pill pill-slate" },
+};
+
+function openAuditModal(project) {
+  $("audit-modal-name").textContent = project.project_name;
+  $("audit-modal-id").textContent = project.project_id;
+  const timeline = $("audit-timeline");
+  timeline.replaceChildren();
+  const logs = Array.isArray(project.audit_log) ? project.audit_log : [];
+  $("audit-empty").classList.toggle("hidden", logs.length > 0);
+
+  for (const entry of logs) {
+    const meta = AUDIT_ACTION_LABELS[entry.action] || { label: entry.action, pillClass: "pill pill-slate" };
+    timeline.appendChild(
+      el("div", { className: "audit-item" }, [
+        el("div", { className: "audit-item-header" }, [
+          el("span", { className: meta.pillClass, text: meta.label }),
+          el("span", { className: "mono cell-sub", text: entry.at || "" }),
+        ]),
+        el("div", { className: "audit-item-meta", text: `実行者: ${entry.actor || "system"}` }),
+        entry.note ? el("div", { className: "audit-item-note", text: entry.note }) : null,
+      ])
+    );
+  }
+  $("audit-modal").classList.remove("hidden");
+}
+
+function hideAuditModal() {
+  $("audit-modal").classList.add("hidden");
 }
 
 function hideApproveModal() {
@@ -1052,6 +1136,7 @@ async function loadCatalog() {
     state.summary = data.summary || state.summary;
     state.storage = data.storage || state.storage;
     state.currentUserEmail = data.current_user_email || "";
+    state.allowSelfApproval = Boolean(data.allow_self_approval);
     state.geminiEnabled = Boolean(data.gemini_enabled);
     state.samples = data.samples || [];
     state.commonApis = data.common_apis || [];
@@ -1123,6 +1208,15 @@ function bindEvents() {
     updateJsonPreview();
   });
 
+  $("f-budget").addEventListener("input", () => {
+    state.userEditedBudget = $("f-budget").value.trim() !== "";
+  });
+  $("f-review-date").addEventListener("change", () => {
+    state.userEditedReviewDate = $("f-review-date").value.trim() !== "";
+  });
+  $("f-folder-key").addEventListener("change", applySandboxPresetIfNeeded);
+  $("f-environment").addEventListener("change", applySandboxPresetIfNeeded);
+
   $("provision-form").addEventListener("input", () => {
     validateProjectIdLive();
     refreshMissingHighlights();
@@ -1160,12 +1254,19 @@ function bindEvents() {
   $("filter-review-only").addEventListener("change", renderInventory);
   $("btn-refresh-projects").addEventListener("click", loadCatalog);
 
+  $("approve-modal-email").addEventListener("input", updateApproveSoDState);
   $("btn-approve-modal-x").addEventListener("click", hideApproveModal);
   $("btn-cancel-approve").addEventListener("click", hideApproveModal);
   $("approve-modal").addEventListener("click", (e) => {
     if (e.target === $("approve-modal")) hideApproveModal();
   });
   $("btn-confirm-approve").addEventListener("click", handleConfirmApprove);
+
+  $("btn-audit-modal-x").addEventListener("click", hideAuditModal);
+  $("btn-close-audit").addEventListener("click", hideAuditModal);
+  $("audit-modal").addEventListener("click", (e) => {
+    if (e.target === $("audit-modal")) hideAuditModal();
+  });
 
   $("btn-close-modal-x").addEventListener("click", hideCloseModal);
   $("btn-cancel-close").addEventListener("click", hideCloseModal);

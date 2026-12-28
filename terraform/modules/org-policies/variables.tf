@@ -44,6 +44,24 @@ variable "allowed_contact_domains" {
   default     = []
 }
 
+variable "allowed_cloud_run_ingress" {
+  description = "List of allowed Cloud Run (and Cloud Functions Gen2) ingress values for run.allowedIngress. Defaults to internal and Cloud Load Balancing only (blocks direct public \"is:all\"). Set to [] to skip."
+  type        = list(string)
+  default     = ["is:internal", "is:internal-and-cloud-load-balancing"]
+}
+
+variable "allowed_cloudfunctions_ingress" {
+  description = "List of allowed Cloud Functions Gen1 ingress values for cloudfunctions.allowedIngressSettings. Defaults to internal and GCLB only (blocks \"ALLOW_ALL\"). Set to [] to skip."
+  type        = list(string)
+  default     = ["is:ALLOW_INTERNAL_ONLY", "is:ALLOW_INTERNAL_AND_GCLB"]
+}
+
+variable "allowed_load_balancer_types" {
+  description = "Optional list of allowed Cloud Load Balancer types (e.g. [\"in:INTERNAL\"]) for compute.restrictLoadBalancerCreationForTypes. Leave empty to skip."
+  type        = list(string)
+  default     = []
+}
+
 variable "custom_constraints" {
   description = "Map of custom Org Policy v2 constraints to create and enforce at the organization level."
   type = map(object({

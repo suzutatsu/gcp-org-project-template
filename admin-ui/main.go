@@ -28,9 +28,10 @@ func main() {
 	}
 
 	app := NewAppServer(AppServerOptions{
-		Storage:      storage,
-		GeminiAPIKey: strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
-		GeminiModel:  strings.TrimSpace(os.Getenv("GEMINI_MODEL")),
+		Storage:           storage,
+		GeminiAPIKey:      strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
+		GeminiModel:       strings.TrimSpace(os.Getenv("GEMINI_MODEL")),
+		AllowSelfApproval: strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_SELF_APPROVAL")), "true"),
 	})
 
 	srv := &http.Server{

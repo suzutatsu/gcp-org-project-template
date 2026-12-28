@@ -1,15 +1,46 @@
 org_id         = "123456789012"
 default_region = "asia-northeast1"
 
-# Optional: Restrict IAM principals to your Google Workspace / Cloud Identity customer ID
+# Strongly recommended: Restrict IAM principals to your Google Workspace / Cloud Identity
+# customer ID (blocks external domains as well as allUsers / allAuthenticatedUsers).
+# Check your customer ID via: gcloud organizations list
 # allowed_customer_ids = ["C01234567"]
 
 # Restrict regional/multi-regional GCP resources to Japan (in:jp-locations).
 # Global resources (IAM, Cloud DNS, Global LB, etc.) are automatically permitted by GCP.
 allowed_resource_locations = ["in:jp-locations"]
 
+# Default blocks direct public ingress ("is:all") on Cloud Run and Cloud Functions.
+allowed_cloud_run_ingress      = ["is:internal", "is:internal-and-cloud-load-balancing"]
+allowed_cloudfunctions_ingress = ["is:ALLOW_INTERNAL_ONLY", "is:ALLOW_INTERNAL_AND_GCLB"]
+
+# Optional: Restrict Cloud Load Balancer creation to internal load balancers only
+# allowed_load_balancer_types = ["in:INTERNAL"]
+
 # Optional: Restrict Essential Contacts to corporate email domain
 # allowed_contact_domains = ["@example.com"]
+
+# Optional (Free): Register organization-level Essential Contacts for security/billing alerts
+# essential_contacts = {
+#   "security-team@example.com" = {
+#     notification_category_subscriptions = ["SECURITY", "SUSPENSION"]
+#     language_tag                        = "ja"
+#   }
+#   "cloud-billing@example.com" = {
+#     notification_category_subscriptions = ["BILLING", "TECHNICAL"]
+#     language_tag                        = "ja"
+#   }
+# }
+
+# Optional (Low-cost): Enable Data Access Audit Logs only for high-sensitivity services
+# audit_log_services = {
+#   "secretmanager.googleapis.com" = ["ADMIN_READ", "DATA_WRITE"]
+#   "cloudkms.googleapis.com"      = ["ADMIN_READ", "DATA_WRITE"]
+#   "iam.googleapis.com"           = ["ADMIN_READ", "DATA_WRITE"]
+# }
+
+# Optional: Aggregate Admin Activity / System Event / Policy audit logs across all projects
+# org_log_sink_destination = "storage.googleapis.com/your-org-audit-logs-bucket"
 
 # Set to false only when intentionally decommissioning a folder
 folder_deletion_protection = true

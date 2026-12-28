@@ -1,0 +1,201 @@
+name: Terraform Drift Detection
+
+on:
+  schedule:
+    # Weekly scheduled drift check (03:00 JST)
+    - cron: "0 18 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  issues: write
+
+concurrency:
+  group: terraform-drift-detection
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  drift-check:
+    name: Detect Configuration Drift (Org & Projects)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check GCP Workload Identity Federation configuration
+        id: wif_check
+        env:
+          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_SA: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$WIF_PROVIDER" ] && [ -n "$WIF_SA" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GCP_WORKLOAD_IDENTITY_PROVIDER or GCP_SERVICE_ACCOUNT secret is not set. Skipping drift detection."
+          fi
+
+      - name: Setup Terraform
+        if: steps.wif_check.outputs.configured == 'true'
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+
+      - name: Authenticate to Google Cloud (WIF)
+        if: steps.wif_check.outputs.configured == 'true'
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Run Terraform Plan (detailed-exitcode) for Org & Projects
+        id: drift
+        if: steps.wif_check.outputs.configured == 'true'
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_VAR_org_id: ${{ vars.GCP_ORG_ID }}
+          TF_VAR_billing_account: ${{ secrets.GCP_BILLING_ACCOUNT }}
+          TF_VAR_org_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          set +e
+          HAS_DRIFT=false
+          HAS_ERROR=false
+
+          run_plan() {
+            local ENV_NAME="$1"
+            local WORK_DIR="terraform/environments/${ENV_NAME}"
+            local OUT_FILE="/tmp/drift-${ENV_NAME}.txt"
+
+            echo "=== Checking drift for ${ENV_NAME} (${WORK_DIR}) ==="
+            if [ -n "$TF_STATE_BUCKET" ]; then
+              terraform -chdir="$WORK_DIR" init -reconfigure -backend-config="bucket=$TF_STATE_BUCKET" > /dev/null 2>&1
+            else
+              terraform -chdir="$WORK_DIR" init -reconfigure > /dev/null 2>&1
+            fi
+            INIT_RC=$?
+            if [ "$INIT_RC" -ne 0 ]; then
+              echo "terraform init failed for ${ENV_NAME} (exit ${INIT_RC})" > "$OUT_FILE"
+              echo "${ENV_NAME}_status=error" >> "$GITHUB_OUTPUT"
+              HAS_ERROR=true
+              return
+            fi
+
+            terraform -chdir="$WORK_DIR" plan -detailed-exitcode -no-color > "$OUT_FILE" 2>&1
+            RC=$?
+            if [ "$RC" -eq 0 ]; then
+              echo "${ENV_NAME}_status=clean" >> "$GITHUB_OUTPUT"
+            elif [ "$RC" -eq 2 ]; then
+              echo "${ENV_NAME}_status=drift" >> "$GITHUB_OUTPUT"
+              HAS_DRIFT=true
+            else
+              echo "${ENV_NAME}_status=error" >> "$GITHUB_OUTPUT"
+              HAS_ERROR=true
+            fi
+          }
+
+          run_plan "org"
+          run_plan "projects"
+
+          echo "has_drift=${HAS_DRIFT}" >> "$GITHUB_OUTPUT"
+          echo "has_error=${HAS_ERROR}" >> "$GITHUB_OUTPUT"
+
+      - name: Open GitHub Issue on Drift or Plan Error
+        id: drift_issue
+        if: >-
+          steps.wif_check.outputs.configured == 'true' &&
+          (steps.drift.outputs.has_drift == 'true' || steps.drift.outputs.has_error == 'true')
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require("node:fs");
+            const orgStatus = "${{ steps.drift.outputs.org_status }}";
+            const projectsStatus = "${{ steps.drift.outputs.projects_status }}";
+            const todayStr = new Date().toISOString().slice(0, 10);
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+
+            const readTruncated = (filePath) => {
+              if (!fs.existsSync(filePath)) return "(no output)";
+              const text = fs.readFileSync(filePath, "utf8");
+              return text.length > 25000 ? `${text.slice(0, 25000)}\n... (truncated)` : text;
+            };
+
+            const sections = [];
+            if (orgStatus !== "clean") {
+              sections.push(
+                `### \`terraform/environments/org\` (\`${orgStatus}\`)\n\n<details><summary>Plan 出力を表示</summary>\n\n\`\`\`terraform\n${readTruncated("/tmp/drift-org.txt")}\n\`\`\`\n\n</details>`
+              );
+            }
+            if (projectsStatus !== "clean") {
+              sections.push(
+                `### \`terraform/environments/projects\` (\`${projectsStatus}\`)\n\n<details><summary>Plan 出力を表示</summary>\n\n\`\`\`terraform\n${readTruncated("/tmp/drift-projects.txt")}\n\`\`\`\n\n</details>`
+              );
+            }
+
+            const body = [
+              `## ⚠️ Terraform 構成ドリフト検知 (${todayStr})`,
+              "",
+              "GCP コンソール等での手動変更により、Terraform State と実環境の差分（または Plan エラー）が検知されました。",
+              "",
+              "| 環境 | ステータス |",
+              "| --- | --- |",
+              `| \`terraform/environments/org\` | \`${orgStatus}\` |`,
+              `| \`terraform/environments/projects\` | \`${projectsStatus}\` |`,
+              "",
+              ...sections,
+              "",
+              `> Workflow Run: ${runUrl}`
+            ].join("\n");
+
+            const labelName = "drift-detection";
+            try {
+              await github.rest.issues.createLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: labelName,
+                color: "fbca04",
+                description: "Automated Terraform drift detection alert"
+              });
+            } catch (err) {
+              if (err.status !== 422) {
+                core.warning(`Could not ensure label '${labelName}': ${err.message}`);
+              }
+            }
+
+            const created = await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `[Drift Detection] Terraform 構成差分検知 (${todayStr})`,
+              body,
+              labels: [labelName]
+            });
+
+            const summary = `Terraform 構成ドリフト検知 (${todayStr}): org=${orgStatus}, projects=${projectsStatus}。詳細: ${created.data.html_url}`;
+            core.setOutput("issue_url", created.data.html_url);
+            core.setOutput("summary", summary);
+
+      - name: Send optional webhook notification (Slack / Google Chat)
+        if: >-
+          steps.wif_check.outputs.configured == 'true' &&
+          (steps.drift.outputs.has_drift == 'true' || steps.drift.outputs.has_error == 'true')
+        env:
+          WEBHOOK_URL: ${{ secrets.NOTIFICATION_WEBHOOK_URL }}
+          SUMMARY_TEXT: ${{ steps.drift_issue.outputs.summary }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::notice::NOTIFICATION_WEBHOOK_URL secret is not set. Skipping webhook notification."
+            exit 0
+          fi
+          PAYLOAD=$(jq -n --arg text "$SUMMARY_TEXT" '{text: $text}')
+          curl -fsSL -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$WEBHOOK_URL"
+
+      - name: Fail job if Terraform plan errored
+        if: steps.drift.outputs.has_error == 'true'
+        run: |
+          echo "::error::One or more Terraform drift-detection plans exited with an error. Check the generated issue and logs."
+          exit 1

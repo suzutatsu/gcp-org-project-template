@@ -86,9 +86,15 @@ variable "enable_budget_alert" {
 }
 
 variable "budget_alert_thresholds" {
-  description = "List of budget spend threshold ratios for alerts."
+  description = "List of actual spend budget threshold ratios for alerts (CURRENT_SPEND)."
   type        = list(number)
   default     = [0.5, 0.8, 1.0]
+}
+
+variable "budget_forecasted_thresholds" {
+  description = "List of forecasted end-of-month budget threshold ratios for alerts (FORECASTED_SPEND)."
+  type        = list(number)
+  default     = [1.0]
 }
 
 variable "budget_notification_channels" {

@@ -1,0 +1,146 @@
+name: Project Review Reminder
+
+on:
+  schedule:
+    # Every Monday at 09:00 JST (00:00 UTC)
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: review-reminder
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    name: Check Overdue & Upcoming Project Reviews
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check review dates and open/update GitHub Issue
+        id: check_reviews
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require("node:fs");
+            const catalog = JSON.parse(fs.readFileSync("projects/catalog.json", "utf8"));
+            const now = new Date();
+            const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+            const msPerDay = 24 * 60 * 60 * 1000;
+
+            const targets = [];
+            for (const p of catalog.projects || []) {
+              if (!["active", "pending_close"].includes(p.status)) continue;
+              if (!p.review_date) continue;
+              const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(p.review_date);
+              if (!match) continue;
+              const reviewUtc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+              const daysLeft = Math.floor((reviewUtc - todayUtc) / msPerDay);
+              if (daysLeft <= 30) {
+                targets.push({
+                  ...p,
+                  daysLeft,
+                  severity: daysLeft < 0 ? "🔴 期限超過" : "🟡 30日以内"
+                });
+              }
+            }
+
+            targets.sort((a, b) => a.daysLeft - b.daysLeft);
+
+            if (targets.length === 0) {
+              core.notice("棚卸し期限超過または30日以内のプロジェクトはありません。");
+              core.setOutput("has_alerts", "false");
+              return;
+            }
+
+            const overdueCount = targets.filter((t) => t.daysLeft < 0).length;
+            const upcomingCount = targets.length - overdueCount;
+            const todayStr = now.toISOString().slice(0, 10);
+
+            const rows = targets.map((t) => {
+              const daysLabel = t.daysLeft < 0 ? `${Math.abs(t.daysLeft)}日超過` : `残り${t.daysLeft}日`;
+              return `| ${t.severity} | \`${t.project_id}\` | ${t.project_name} | \`${t.folder_key}\` | \`${t.environment}\` | ${t.owner_email} | ${t.review_date} | ${daysLabel} |`;
+            });
+
+            const body = [
+              `## 📋 GCP プロジェクト棚卸しリマインド (${todayStr})`,
+              "",
+              `期限超過 **${overdueCount} 件**・30日以内 **${upcomingCount} 件**（計 **${targets.length} 件**）のプロジェクトが棚卸し対象です。`,
+              "Admin UI（`/projects`）から継続利用の確認・棚卸し延長（+6ヶ月）またはクローズ申請を行ってください。",
+              "",
+              "| 状態 | プロジェクトID | プロジェクト名 | フォルダ | 環境 | オーナー | 棚卸し期限 | 残日数 |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- |",
+              ...rows,
+              "",
+              `> 自動生成: [Workflow Run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`
+            ].join("\n");
+
+            const labelName = "review-reminder";
+            try {
+              await github.rest.issues.createLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: labelName,
+                color: "d93f0b",
+                description: "Automated GCP project review reminder"
+              });
+            } catch (err) {
+              if (err.status !== 422) {
+                core.warning(`Could not ensure label '${labelName}': ${err.message}`);
+              }
+            }
+
+            const existing = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              labels: labelName,
+              state: "open",
+              per_page: 5
+            });
+
+            let issueUrl = "";
+            if (existing.data.length > 0) {
+              const issue = existing.data[0];
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body
+              });
+              issueUrl = issue.html_url;
+              core.info(`Updated existing review reminder issue #${issue.number}: ${issueUrl}`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: `[棚卸しリマインド] GCP プロジェクト棚卸し要対応 (${targets.length}件)`,
+                body,
+                labels: [labelName]
+              });
+              issueUrl = created.data.html_url;
+              core.info(`Created review reminder issue #${created.data.number}: ${issueUrl}`);
+            }
+
+            const summary = `GCP プロジェクト棚卸しリマインド (${todayStr}): 期限超過 ${overdueCount}件 / 30日以内 ${upcomingCount}件。詳細: ${issueUrl}`;
+            core.setOutput("has_alerts", "true");
+            core.setOutput("issue_url", issueUrl);
+            core.setOutput("summary", summary);
+
+      - name: Send optional webhook notification (Slack / Google Chat)
+        if: steps.check_reviews.outputs.has_alerts == 'true'
+        env:
+          WEBHOOK_URL: ${{ secrets.NOTIFICATION_WEBHOOK_URL }}
+          SUMMARY_TEXT: ${{ steps.check_reviews.outputs.summary }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::notice::NOTIFICATION_WEBHOOK_URL secret is not set. Skipping webhook notification."
+            exit 0
+          fi
+          PAYLOAD=$(jq -n --arg text "$SUMMARY_TEXT" '{text: $text}')
+          curl -fsSL -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$WEBHOOK_URL"

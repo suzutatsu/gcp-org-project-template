@@ -21,6 +21,7 @@ locals {
 
     # Cloud SQL hardening
     "sql.restrictPublicIp",
+    "sql.restrictAuthorizedNetworks",
   ]
 
   enforced_boolean_constraints = toset(concat(
@@ -99,6 +100,51 @@ resource "google_org_policy_policy" "allowed_contact_domains" {
     rules {
       values {
         allowed_values = var.allowed_contact_domains
+      }
+    }
+  }
+}
+
+resource "google_org_policy_policy" "run_allowed_ingress" {
+  count = length(var.allowed_cloud_run_ingress) > 0 ? 1 : 0
+
+  name   = "${local.parent}/policies/run.allowedIngress"
+  parent = local.parent
+
+  spec {
+    rules {
+      values {
+        allowed_values = var.allowed_cloud_run_ingress
+      }
+    }
+  }
+}
+
+resource "google_org_policy_policy" "cloudfunctions_allowed_ingress" {
+  count = length(var.allowed_cloudfunctions_ingress) > 0 ? 1 : 0
+
+  name   = "${local.parent}/policies/cloudfunctions.allowedIngressSettings"
+  parent = local.parent
+
+  spec {
+    rules {
+      values {
+        allowed_values = var.allowed_cloudfunctions_ingress
+      }
+    }
+  }
+}
+
+resource "google_org_policy_policy" "restrict_load_balancer_types" {
+  count = length(var.allowed_load_balancer_types) > 0 ? 1 : 0
+
+  name   = "${local.parent}/policies/compute.restrictLoadBalancerCreationForTypes"
+  parent = local.parent
+
+  spec {
+    rules {
+      values {
+        allowed_values = var.allowed_load_balancer_types
       }
     }
   }

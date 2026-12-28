@@ -52,11 +52,13 @@ module "projects" {
   enable_budget_alert          = var.enable_budget_alert
   monthly_budget_jpy           = try(each.value.monthly_budget_jpy, 0)
   budget_alert_thresholds      = var.budget_alert_thresholds
+  budget_forecasted_thresholds = var.budget_forecasted_thresholds
   budget_notification_channels = var.budget_notification_channels
   budget_pubsub_topic          = var.budget_pubsub_topic
   environment_tag_value_id     = lookup(local.environment_tag_value_ids, lower(each.value.environment), null)
   org_policy_overrides = {
-    allow_external_ip     = try(each.value.org_policy_overrides.allow_external_ip, false)
-    allow_sa_key_creation = try(each.value.org_policy_overrides.allow_sa_key_creation, false)
+    allow_external_ip      = try(each.value.org_policy_overrides.allow_external_ip, false)
+    allow_sa_key_creation  = try(each.value.org_policy_overrides.allow_sa_key_creation, false)
+    allow_public_cloud_run = try(each.value.org_policy_overrides.allow_public_cloud_run, false)
   }
 }

@@ -81,6 +81,14 @@ resource "google_billing_budget" "monthly" {
     }
   }
 
+  dynamic "threshold_rules" {
+    for_each = var.budget_forecasted_thresholds
+    content {
+      threshold_percent = threshold_rules.value
+      spend_basis       = "FORECASTED_SPEND"
+    }
+  }
+
   dynamic "all_updates_rule" {
     for_each = local.has_budget_channels ? [1] : []
     content {
@@ -115,6 +123,22 @@ resource "google_org_policy_policy" "allow_sa_key_creation" {
     inherit_from_parent = false
     rules {
       enforce = "FALSE"
+    }
+  }
+}
+
+resource "google_org_policy_policy" "allow_public_cloud_run" {
+  count = coalesce(var.org_policy_overrides.allow_public_cloud_run, false) ? 1 : 0
+
+  name   = "projects/${google_project.this.project_id}/policies/run.allowedIngress"
+  parent = "projects/${google_project.this.project_id}"
+
+  spec {
+    inherit_from_parent = false
+    rules {
+      values {
+        allowed_values = ["is:all", "is:internal", "is:internal-and-cloud-load-balancing"]
+      }
     }
   }
 }
