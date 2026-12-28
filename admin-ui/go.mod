@@ -1,3 +1,3 @@
 module github.com/suzutatsu/gcp-org-project-template/admin-ui
 
-go 1.23
+go 1.27

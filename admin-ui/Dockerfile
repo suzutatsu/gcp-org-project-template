@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.23-bookworm AS builder
+FROM golang:1.27-trixie AS builder
 
 WORKDIR /src
 
@@ -9,7 +9,7 @@ COPY public ./public
 
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/admin-ui .
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 
 ENV HOST=0.0.0.0 \
     PORT=8080

@@ -123,7 +123,7 @@ Google Cloud Console には、プロジェクトに Resource Manager の標準 *
 
 各画面の見た目と詳しい操作手順は **[Admin UI 操作ガイド（スクリーンショット付き）](docs/admin-ui-guide.md)** を参照してください。
 
-Admin Web UI は **Go 標準ライブラリのみ（外部依存 0 件・`go.mod` に `require` なし）＋ Vanilla HTML/CSS/ES6 JS** で実装されています。静的アセットは `//go:embed` で単一バイナリに埋め込まれ、本番コンテナは **`gcr.io/distroless/static-debian12:nonroot`**（シェルや OS パッケージマネージャを含まない最小イメージ）で動作するため、OS パッケージ由来・サードパーティライブラリ由来の CVE を極小化できます（セキュリティヘッダ `CSP` / `X-Content-Type-Options: nosniff` / `X-Frame-Options: DENY` および XSS 対策済み）。
+Admin Web UI は **Go 標準ライブラリのみ（外部依存 0 件・`go.mod` に `require` なし）＋ Vanilla HTML/CSS/ES6 JS** で実装されています。静的アセットは `//go:embed` で単一バイナリに埋め込まれ、本番コンテナは **`gcr.io/distroless/static-debian13:nonroot`**（シェルや OS パッケージマネージャを含まない最小イメージ）で動作するため、OS パッケージ由来・サードパーティライブラリ由来の CVE を極小化できます（セキュリティヘッダ `CSP` / `X-Content-Type-Options: nosniff` / `X-Frame-Options: DENY` および XSS 対策済み）。
 
 ### 1. 起動・テスト手順
 
@@ -132,7 +132,7 @@ cd admin-ui
 go run .
 ```
 
-テスト・静的解析を実行する場合（Go 1.23+ 標準ツールチェーン）:
+テスト・静的解析を実行する場合（Go 1.27+ 標準ツールチェーン）:
 
 ```bash
 cd admin-ui
@@ -166,7 +166,7 @@ Admin UI は環境変数に応じて 2 つのストレージモードを自動�
 
 - **アクセス制御**: `allUsers` への公開は行わず、Cloud Run IAM（`roles/run.invoker`）または IAP により許可された社内管理者グループのみアクセス可能にします。
 - **インフラ定義**: `terraform/environments/admin-ui/` で Artifact Registry、最小権限サービスアカウント、Secret Manager（`github-token` / 任意の `gemini-api-key`）、Cloud Run v2 サービスを一括構築します。
-- **自動デプロイ**: `.github/workflows/deploy-admin-ui.yml` が `admin-ui/Dockerfile`（マルチステージビルド: `golang:1.23-bookworm` で `CGO_ENABLED=0` 静的ビルド → `gcr.io/distroless/static-debian12:nonroot`・非 root `USER nonroot:nonroot`）をビルドし、Artifact Registry へ Push したうえで `--no-allow-unauthenticated` 付きで Cloud Run へデプロイします。
+- **自動デプロイ**: `.github/workflows/deploy-admin-ui.yml` が `admin-ui/Dockerfile`（マルチステージビルド: `golang:1.27-trixie` で `CGO_ENABLED=0` 静的ビルド → `gcr.io/distroless/static-debian13:nonroot`・非 root `USER nonroot:nonroot`）をビルドし、Artifact Registry へ Push したうえで `--no-allow-unauthenticated` 付きで Cloud Run へデプロイします。
 
 ---
 
@@ -174,7 +174,7 @@ Admin UI は環境変数に応じて 2 つのストレージモードを自動�
 
 ### 前提条件
 
-- Terraform `>= 1.6`（CI では `1.9.8` を使用）
+- Terraform `>= 1.17.0`（CI では `1.17.3`、`hashicorp/google` `~> 8.12` を使用）
 - Google Cloud 組織管理者権限（Org Policy 管理者・Folder 作成者・Project 作成者・Billing 利用者）
 - Terraform State 保存用の GCS バケット（本番運用時）
 
@@ -217,7 +217,7 @@ terraform apply
 `.github/workflows/terraform-org.yml` および `.github/workflows/terraform-projects.yml` は、PR・`main` への Push・`workflow_dispatch` で自動実行されます。
 
 - **シークレット未設定時**: `jq` による `projects/catalog.json` 構文チェック、`terraform fmt -check`、`terraform init -backend=false`、`terraform validate` のみを安全に実行します。
-- **WIF シークレット設定時**: `google-github-actions/auth@v2` で認証し、PR 時は `terraform plan`（PR コメント自動投稿付き）、承認者のレビュー・`main` マージ時または `workflow_dispatch`（`action=apply`）時に `terraform apply` を実行します。
+- **WIF シークレット設定時**: `google-github-actions/auth@v3` で認証し、PR 時は `terraform plan`（PR コメント自動投稿付き）、承認者のレビュー・`main` マージ時または `workflow_dispatch`（`action=apply`）時に `terraform apply` を実行します。
 - **承認ガードレール（推奨設定）**:
   - **Branch Protection Rules（`main` ブランチ）**: 1名以上の承認者（Required Approvals）およびステータスチェック（`Validate & Plan (Projects)`）の通過を必須にすることで、未承認のプロジェクト作成・削除を防止します。
   - **GitHub Environments（`production`）**: `terraform-projects.yml` の `apply` ジョブは `environment: production` を指定しているため、リポジトリ設定の `Settings > Environments > production` で **Required Reviewers** を設定すると、`terraform apply` 実行直前にも二重承認ゲートを設けられます。

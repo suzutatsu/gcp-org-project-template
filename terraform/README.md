@@ -2,6 +2,11 @@
 
 このディレクトリには、GCP Organization のセキュリティベースライン（Organization Policy v2）、フォルダ階層、および社内 GCP プロジェクトのプロビジョニングをコード管理するための Terraform モジュールとルート構成が含まれています。
 
+## バージョン要件
+
+- **Terraform CLI**: `>= 1.17.0`（推奨最新安定版: `1.17.3`）
+- **Google Provider (`hashicorp/google`)**: `~> 8.12`（最新安定版: `8.12.0`）
+
 ## ディレクトリ構成
 
 ```text
