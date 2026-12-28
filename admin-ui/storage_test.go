@@ -80,7 +80,7 @@ func TestGitHubStorageBackendMocked(t *testing.T) {
 		calls = append(calls, r.Method+" "+r.URL.Path)
 		mu.Unlock()
 
-		if r.Header.Get("Authorization") != "Bearer ghp_test_token" {
+		if r.Header.Get("Authorization") != "Bearer dummy-test-token" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -118,7 +118,7 @@ func TestGitHubStorageBackendMocked(t *testing.T) {
 	defer mockServer.Close()
 
 	backend, err := NewGitHubStorageBackend(GitHubStorageOptions{
-		Token:      "ghp_test_token",
+		Token:      "dummy-test-token",
 		Repo:       "suzutatsu/gcp-org-project-template",
 		Branch:     "main",
 		APIBase:    mockServer.URL,
